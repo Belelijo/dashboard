@@ -103,6 +103,14 @@ body.hasbg{background-size:cover;background-position:center;background-attachmen
 #wMsg{margin:0;font-size:12px;color:#ef4444;min-height:1em}
 #bar.attn{opacity:1}
 #bar button.warn{background:#f59e0b;border-color:#f59e0b;color:#1f2430;font-weight:600}
+/* Bandeau « poste non configuré » */
+#sNote{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:100000;display:flex;gap:8px;align-items:center;
+  width:max-content;max-width:calc(100vw - 24px);padding:8px 8px 8px 14px;border-radius:10px;background:#f59e0b;color:#1f2430;
+  font-size:13px;box-shadow:0 4px 16px rgb(0 0 0/.25)}
+#sNote span{flex:1 1 auto}
+#sNote button{flex:none;border:0;border-radius:6px;padding:5px 10px;background:#1f2430;color:#fff;white-space:nowrap}
+#sNote #nClose{background:none;color:inherit;padding:5px 7px}
+body.stack #sNote{position:static;transform:none;width:auto;max-width:none;margin:10px 12px 0}
 #sdlg p{margin:0 0 12px;font-size:13px}
 #sdlg .acts{display:flex;flex-direction:column;gap:8px}
 #sdlg .acts button{text-align:left}
@@ -161,6 +169,11 @@ button.danger{color:#ef4444}
 </style>
 </head>
 <body>
+<div id="sNote" role="status" hidden>
+  <span>Ce poste n'est pas encore configuré : renseignez la synchronisation pour retrouver votre dashboard.</span>
+  <button type="button" id="nSetup">Configurer</button>
+  <button type="button" id="nClose" title="Masquer" aria-label="Masquer">✕</button>
+</div>
 <div id="board"></div>
 
 <div id="bar">
@@ -946,7 +959,7 @@ wdlg.addEventListener('paste', e => {
    et réécrit à chaque modification. En cas de divergence, la version la plus récente (rev) gagne. */
 const sdlg = $('sdlg');
 const FILE_TYPES = [{ description: 'Dashboard', accept: { 'application/json': ['.json'] } }];
-let fh = null, fhOk = false, forcePull = false, fileStamp = 0, wTimer = 0, syncErr = '';
+let fh = null, fhOk = false, forcePull = false, fileStamp = 0, wTimer = 0, syncErr = '', noteClosed = false;
 
 const idb = (mode, fn) => new Promise((ok, ko) => {
   const r = indexedDB.open('dashboard', 1);
@@ -961,13 +974,15 @@ const idb = (mode, fn) => new Promise((ok, ko) => {
 
 function syncUI() {
   const b = $('bSync'), on = !!gh || !!fh, need = !gh && !!fh && !fhOk;
-  b.textContent = need ? '⚠ Réactiver la synchro' : on ? (syncErr ? '⇄ Synchro ⚠' : '⇄ Synchro ✓') : '⇄ Synchro';
-  b.classList.toggle('warn', need);
-  $('bar').classList.toggle('attn', need || (on && !!syncErr));
+  b.textContent = need ? '⚠ Réactiver la synchro' : on ? (syncErr ? '⇄ Synchro ⚠' : '⇄ Synchro ✓') : '⚠ Configurer la synchro';
+  b.classList.toggle('warn', need || !on);
+  $('bar').classList.toggle('attn', need || !on || !!syncErr);
+  $('sNote').hidden = on || noteClosed;      // poste pas encore configuré : bandeau d'invitation
   $('sStatus').textContent =
     gh ? `GitHub : ${gh.repo} — ${syncErr || 'synchro active.'}`
     : fh ? `Fichier lié : ${fh.name}` + (syncErr ? ` — ${syncErr}` : fhOk ? ' — synchro active.' : ' — autorisation à redonner.')
-    : "Aucune synchro : la configuration reste propre à ce navigateur.";
+    : "Ce poste n'est pas encore configuré : renseignez la synchronisation ci-dessous pour retrouver votre dashboard. "
+      + "En attendant, la configuration reste propre à ce navigateur.";
   $('sSetup').hidden = on;
   $('sStop').parentElement.hidden = !on;
   $('sCreate').disabled = $('sOpen').disabled = !window.showOpenFilePicker;
@@ -1141,6 +1156,8 @@ $('bSync').onclick = async () => {
   syncUI(); sdlg.showModal();
 };
 $('sClose').onclick = () => sdlg.close();
+$('nSetup').onclick = () => $('bSync').click();
+$('nClose').onclick = () => { noteClosed = true; syncUI(); };   // masqué jusqu'au prochain chargement de la page
 $('sCreate').onclick = async () => {
   try { await linkFile(await showSaveFilePicker({ suggestedName: 'dashboard.json', types: FILE_TYPES }), false); }
   catch (e) { if (e.name !== 'AbortError') syncFail(e); }
