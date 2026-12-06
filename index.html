@@ -50,6 +50,8 @@ button{font:inherit;color:inherit;cursor:pointer}
 .calbar .year{font-weight:600;font-size:15px;min-width:44px;text-align:center}
 .calbar .tot{margin-left:auto;font-size:13px}
 .calbar .tot b{font-size:15px}
+/* touch-action:none : au stylet ou au doigt, glisser sur les cases sélectionne des jours au lieu de faire défiler la page */
+.cg,.cg td.d{touch-action:none}
 .cg{border-collapse:separate;border-spacing:2px;font-size:max(8px,calc(var(--cs,20px)*.5))}
 .cg th{font-weight:500;color:var(--muted);text-align:center;padding:0}
 .cg th.m{text-align:left;width:42px;min-width:42px;font-size:clamp(11px,calc(var(--cs,20px)*.6),15px);color:var(--fg);white-space:nowrap}
