@@ -57,7 +57,8 @@ button{font:inherit;color:inherit;cursor:pointer}
 .cg th.m{text-align:left;width:42px;min-width:42px;font-size:clamp(11px,calc(var(--cs,20px)*.6),15px);color:var(--fg);white-space:nowrap}
 .cg td.d{width:var(--cs,20px);min-width:var(--cs,20px);height:var(--cs,20px);padding:0;text-align:center;border-radius:4px;cursor:pointer;user-select:none;
   background:var(--surface);color:var(--muted)}
-.cg td.d:hover{box-shadow:0 0 0 1.5px var(--c)}
+.cg td.d:not(.off):not(.hol):hover{box-shadow:0 0 0 1.5px var(--c)}
+.cg td.off,.cg td.hol{cursor:default}
 .cg td.off{background:color-mix(in srgb,var(--fg) 32%,var(--surface));color:var(--fg)}
 .cg td.hol{background:color-mix(in srgb,var(--fg) 20%,var(--surface))}
 .cg td.on{background:var(--c);color:#fff;font-weight:700}
@@ -456,7 +457,9 @@ function calEl() {
     const H = holidays(calYear), now = new Date();
     const bar = mk('div', 'calbar');
     const tot = mk('span', 'tot');
-    tot.append(`Total ${calYear} : `, mk('b', '', Object.keys(marks).length));
+    const totB = mk('b', '', 0);
+    let total = 0;
+    tot.append(`Total ${calYear} : `, totB);
     bar.append(
       btn('‹', 'Année précédente', '', () => { calYear--; draw(); }),
       mk('span', 'year', calYear),
@@ -481,15 +484,19 @@ function calEl() {
         td.title = `${WDL[wd]} ${d} ${MONTHS[m - 1]} ${calYear}` + (H[key] ? ` — ${H[key]}` : '');
         if (H[key]) td.classList.add('hol');
         else if (wd === 0 || wd === 6) td.classList.add('off');
-        if (marks[key]) { td.classList.add('on'); n++; }
+        // Week-ends et fériés ne sont ni sélectionnables ni comptés (même s'ils avaient été cochés auparavant)
+        if (marks[key] && !H[key] && wd !== 0 && wd !== 6) { td.classList.add('on'); n++; }
         if (calYear === now.getFullYear() && m === now.getMonth() + 1 && d === now.getDate()) td.classList.add('today');
         tr.append(td);
       }
       tr.append(mk('td', 'n', n || ''));
       table.append(tr);
+      total += n;
     }
+    totB.textContent = total;
     // Clic = un jour ; glisser = plage de jours consécutifs (d'un mois à l'autre aussi).
-    // La plage prend l'état inverse du jour de départ, et saute week-ends et fériés (sauf le jour de départ).
+    // La plage prend l'état inverse du jour de départ ; week-ends et fériés ne sont jamais sélectionnés.
+    const closed = td => td.classList.contains('off') || td.classList.contains('hol');
     const cells = [...table.querySelectorAll('td.d')];           // ordre du DOM = ordre chronologique
     const cellAt = e => {
       const t = document.elementFromPoint(e.clientX, e.clientY), td = t && t.closest('td.d');
@@ -498,14 +505,13 @@ function calEl() {
     table.onpointerdown = e => {
       if (e.button) return;
       const a = cellAt(e);
-      if (a < 0) return;
+      if (a < 0 || closed(cells[a])) return;
       e.preventDefault();
       const turnOn = !marks[cells[a].dataset.k];
       let b = a;
       const value = i => {
         const td = cells[i], inRange = i >= Math.min(a, b) && i <= Math.max(a, b);
-        const skip = i !== a && (td.classList.contains('off') || td.classList.contains('hol'));
-        return inRange && !skip ? turnOn : !!marks[td.dataset.k];
+        return closed(td) ? false : inRange ? turnOn : !!marks[td.dataset.k];
       };
       const paint = () => cells.forEach((td, i) => td.classList.toggle('on', value(i)));
       const end = commit => {
