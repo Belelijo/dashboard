@@ -21,9 +21,20 @@ button{font:inherit;color:inherit;cursor:pointer}
 .panel header{flex:none;display:flex;align-items:center;gap:8px;padding:7px 8px 7px 10px;cursor:grab;user-select:none;
   background:color-mix(in srgb,var(--c) 24%,var(--surface));touch-action:none}
 .panel.drag header{cursor:grabbing}
-/* Le titre passe à la ligne dans un panel étroit plutôt que d'être coupé */
-.panel h2{flex:1;min-width:0;margin:0;font-size:14px;line-height:1.2;font-weight:600;overflow:hidden;overflow-wrap:anywhere;
-  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
+.panel h2{flex:1;min-width:0;margin:0;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hbtns{display:flex;flex:none}
+/* En-tête adaptatif (classes posées par fitHeader) :
+   small = titre trop long, police réduite ; narrow = panel étroit, boutons sur une 2e ligne toujours visible ;
+   icononly = panel étroit dont le titre ne tient toujours pas : on ne garde que l'icône */
+.panel.small h2{font-size:12px}
+.panel.narrow header{flex-wrap:wrap;row-gap:2px;padding:6px 6px 4px}
+.panel.narrow .hbtns{flex-basis:100%;justify-content:center;gap:2px}
+.panel.narrow header .hov{display:block}
+.panel.narrow header button{width:22px;height:22px;font-size:13px}
+.panel.icononly h2{display:none}
+.panel.icononly header{justify-content:center}
+.panel.icononly header .ico{--s:26px}
+.panel.measure header .hov{display:none!important}
 .panel header button{border:0;background:none;width:24px;height:24px;border-radius:6px;padding:0;font-size:14px;line-height:1;opacity:.55}
 .panel header button:hover{opacity:1;background:color-mix(in srgb,var(--c) 30%,transparent)}
 /* Les boutons + et ✎ ne prennent de la place qu'au survol : le titre garde toute la largeur le reste du temps */
@@ -319,7 +330,23 @@ function render() {
   fit();
   applyBg();
 }
+/* Adapte l'en-tête d'un panel à sa largeur : police réduite, boutons sur une 2e ligne, puis icône seule. */
+function fitHeader(el) {
+  const h2 = el.querySelector('h2');
+  if (!h2) return;
+  const cut = () => h2.scrollWidth > h2.clientWidth + 1;
+  el.classList.remove('small', 'icononly');
+  el.classList.add('measure');                       // mesure sans les boutons de survol
+  const narrow = el.offsetWidth < 200;
+  el.classList.toggle('narrow', narrow);
+  if (cut()) {
+    el.classList.add('small');
+    if (narrow && cut()) el.classList.add('icononly');
+  }
+  el.classList.remove('measure');
+}
 function fit() {
+  for (const el of board.children) fitHeader(el);
   let h = 0, w = 0;
   for (const el of board.children) { h = Math.max(h, el.offsetTop + el.offsetHeight); w = Math.max(w, el.offsetLeft + el.offsetWidth); }
   board.style.minHeight = `max(100vh, ${h + 80}px)`;
@@ -335,8 +362,11 @@ function panelEl(p) {
 
   const hd = document.createElement('header');
   const h2 = document.createElement('h2'); h2.textContent = h2.title = p.title;
-  hd.append(...[
-    iconEl(p.icon, '', p.title, '📁'), h2,
+  const acts = document.createElement('div');
+  acts.className = 'hbtns';
+  hd.title = p.title;
+  hd.append(iconEl(p.icon, '', p.title, '📁'), h2, acts);
+  acts.append(...[
     !isCal && btn('＋', 'Ajouter un raccourci', 'hov', () => openDlg('link', p)),
     btn('✎', 'Modifier le panel', 'hov', () => openDlg('panel', p)),
     btn('▾', 'Réduire / agrandir', 'chev', () => { p.collapsed = !p.collapsed; save(); el.classList.toggle('collapsed', p.collapsed);
@@ -543,8 +573,9 @@ function resizePanel(e, p, el, handle, mode) {
   const isCal = p.type === 'calendar', ow = el.offsetWidth, oh = el.offsetHeight;
   track(e, handle, (dx, dy) => {
     if (mode !== 'h') {
-      p.w = Math.min(isCal ? 1600 : 2400, Math.max(isCal ? 480 : 110, snap(ow + dx)));
+      p.w = Math.min(isCal ? 1600 : 2400, Math.max(isCal ? 480 : 100, snap(ow + dx)));
       el.style.width = p.w + 'px';
+      fitHeader(el);
       if (isCal) el.style.setProperty('--cs', calCell(p.w) + 'px');
     }
     if (mode !== 'w' && !isCal) { p.h = Math.max(70, snap(oh + dy)); el.style.height = p.h + 'px'; }
