@@ -76,6 +76,10 @@ header .ico{--s:22px}
 #bar:hover,#bar:focus-within{opacity:1}
 #bar button,dialog button{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:6px 11px}
 #bar button:hover,dialog button:hover{border-color:var(--muted)}
+body.hasbg{background-size:cover;background-position:center;background-attachment:fixed;background-repeat:no-repeat}
+#wDrop{padding:24px 10px;text-align:center;border:2px dashed var(--line);border-radius:10px;cursor:pointer;color:var(--muted);font-size:12px;margin-bottom:12px}
+#wDrop.over,#wDrop:focus-visible{border-color:#3b82f6;outline:none}
+#wMsg{margin:0;font-size:12px;color:#ef4444;min-height:1em}
 #bar.attn{opacity:1}
 #bar button.warn{background:#f59e0b;border-color:#f59e0b;color:#1f2430;font-weight:600}
 #sdlg p{margin:0 0 12px;font-size:13px}
@@ -115,6 +119,7 @@ button.danger{color:#ef4444}
 
 <div id="bar">
   <button id="bSync" title="Partager la configuration entre plusieurs postes via un fichier">⇄ Synchro</button>
+  <button id="bBg" title="Choisir l'image de fond de la page">Fond</button>
   <button id="bAdd">+ Panel</button>
   <button id="bExport" title="Sauvegarder la configuration dans un fichier">Exporter</button>
   <button id="bImport" title="Restaurer une configuration">Importer</button>
@@ -146,6 +151,20 @@ button.danger{color:#ef4444}
       <button class="primary">Enregistrer</button>
     </footer>
   </form>
+</dialog>
+
+<input type="file" id="fBg" accept="image/*" hidden>
+<dialog id="wdlg">
+  <h3>Image de fond</h3>
+  <div id="wDrop" tabindex="0">Glissez une image ici, collez-la (Ctrl+V)<br>ou cliquez pour choisir un fichier</div>
+  <label>ou l'adresse d'une image en ligne<input type="text" id="wUrl" placeholder="https://…" autocomplete="off" spellcheck="false"></label>
+  <p id="wMsg"></p>
+  <footer>
+    <button type="button" id="wRemove" class="danger">Retirer le fond</button>
+    <span class="sp"></span>
+    <button type="button" id="wApply">Utiliser l'adresse</button>
+    <button type="button" id="wClose">Fermer</button>
+  </footer>
 </dialog>
 
 <dialog id="sdlg">
@@ -287,6 +306,7 @@ function btn(txt, title, cls, fn) {
 function render() {
   board.replaceChildren(...state.panels.map(panelEl));
   fit();
+  applyBg();
 }
 function fit() {
   let h = 0, w = 0;
@@ -626,6 +646,105 @@ addEventListener('resize', fit);
 // Synchronisation entre onglets
 addEventListener('storage', e => { if (e.key === KEY && !dlg.open) { state = load(); render(); } });
 
+/* ---------- Image de fond ----------
+   state.bg = { v, url } (image en ligne) ou { v } (image embarquée).
+   L'image embarquée est gardée à part (trop lourde pour être réécrite à chaque modification) :
+   dans ce navigateur sous BG_KEY, et dans le dépôt GitHub sous background.txt. */
+const BG_KEY = 'dashboard.bg';
+const wdlg = $('wdlg');
+function bgCache() { try { return JSON.parse(localStorage.getItem(BG_KEY)); } catch { return null; } }
+function applyBg() {
+  const b = state.bg, c = b && !b.url ? bgCache() : null;
+  const src = b ? (b.url || (c && c.v === b.v ? c.data : '')) : '';
+  const ok = /^(https?:\/\/|data:image\/)/.test(src);
+  document.body.style.backgroundImage = ok ? `url("${src.replace(/["\\\n\r]/g, encodeURIComponent)}")` : '';
+  document.body.classList.toggle('hasbg', ok);
+}
+async function setBg(src) {
+  if (!src) return;
+  $('wMsg').textContent = '';
+  const remote = typeof src === 'string' && /^https?:/.test(src);
+  let data = '';
+  try {
+    const img = new Image();
+    if (remote) img.crossOrigin = 'anonymous';
+    const u = src instanceof Blob ? URL.createObjectURL(src) : src;
+    await new Promise((ok, ko) => { img.onload = ok; img.onerror = ko; img.src = u; });
+    const w = img.naturalWidth || 1920, h = img.naturalHeight || 1080, k = Math.min(1, 1920 / Math.max(w, h));
+    const c = document.createElement('canvas');
+    c.width = Math.round(w * k); c.height = Math.round(h * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    data = c.toDataURL('image/jpeg', 0.82);
+    if (src instanceof Blob) URL.revokeObjectURL(u);
+  } catch {
+    if (!remote) { $('wMsg').textContent = "Cette image n'a pas pu être lue."; return; }
+  }
+  const v = Date.now();
+  if (data) {
+    try { localStorage.setItem(BG_KEY, JSON.stringify({ v, data, up: false })); }
+    catch { $('wMsg').textContent = 'Image trop volumineuse pour le stockage du navigateur.'; return; }
+    state.bg = { v };
+  } else {            // site distant qui interdit la copie : on référence simplement l'adresse
+    localStorage.removeItem(BG_KEY);
+    state.bg = { v, url: src };
+  }
+  applyBg();
+  wdlg.close();
+  await bgSync();     // l'image d'abord, pour qu'elle existe quand les autres postes verront la nouvelle config
+  save();
+}
+/* Aligne l'image embarquée avec le dépôt GitHub : envoi si elle vient d'ici, téléchargement sinon. */
+async function bgSync() {
+  const b = state.bg;
+  if (!gh || !b || b.url) return;
+  const c = bgCache();
+  try {
+    if (c && c.v === b.v) {
+      if (c.up) return;
+      const cur = await ghRead('background.txt');
+      const body = { message: 'Image de fond', content: b64enc(JSON.stringify({ v: c.v, data: c.data })) };
+      if (cur) body.sha = cur.sha;
+      const r = await ghFetch('/contents/background.txt', { method: 'PUT', body: JSON.stringify(body) });
+      if (!r.ok) throw ghError(r);
+      localStorage.setItem(BG_KEY, JSON.stringify({ ...c, up: true }));
+    } else {
+      const cur = await ghRead('background.txt');
+      if (!cur) return;
+      const j = JSON.parse(cur.txt);
+      if (j.v === b.v && /^data:image\//.test(j.data)) {
+        localStorage.setItem(BG_KEY, JSON.stringify({ v: j.v, data: j.data, up: true }));
+        applyBg();
+      }
+    }
+  } catch {}          // nouvel essai à la prochaine synchro
+}
+$('bBg').onclick = () => {
+  $('wMsg').textContent = '';
+  $('wUrl').value = (state.bg && state.bg.url) || '';
+  $('wRemove').hidden = !state.bg;
+  wdlg.showModal();
+};
+$('wClose').onclick = () => wdlg.close();
+$('wRemove').onclick = () => { delete state.bg; localStorage.removeItem(BG_KEY); applyBg(); wdlg.close(); save(); };
+$('wApply').onclick = () => {
+  const u = $('wUrl').value.trim();
+  if (!/^https?:\/\/\S+$/.test(u)) { $('wMsg').textContent = "Indiquez une adresse complète commençant par https://"; return; }
+  localStorage.removeItem(BG_KEY);
+  state.bg = { v: Date.now(), url: u };
+  applyBg(); wdlg.close(); save();
+};
+const wDrop = $('wDrop');
+wDrop.onclick = () => $('fBg').click();
+wDrop.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('fBg').click(); } };
+wDrop.ondragover = e => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; wDrop.classList.add('over'); };
+wDrop.ondragleave = () => wDrop.classList.remove('over');
+wDrop.ondrop = e => { e.preventDefault(); e.stopPropagation(); wDrop.classList.remove('over'); setBg(imageFrom(e.dataTransfer)); };
+$('fBg').onchange = e => { setBg(e.target.files[0]); e.target.value = ''; };
+wdlg.addEventListener('paste', e => {
+  const f = [...e.clipboardData.files].find(f => f.type.startsWith('image/'));
+  if (f) { e.preventDefault(); setBg(f); }
+});
+
 /* ---------- Synchro par fichier (dossier Drive / OneDrive…) ----------
    Le fichier choisi est relu à l'ouverture de la page et à chaque retour sur l'onglet,
    et réécrit à chaque modification. En cas de divergence, la version la plus récente (rev) gagne. */
@@ -677,13 +796,13 @@ function ghFetch(url, opt = {}) {
   return fetch('https://api.github.com/repos/' + gh.repo + url, { cache: 'no-store', ...opt,
     headers: { Authorization: 'Bearer ' + gh.token, Accept: opt.raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json' } });
 }
-async function ghRead() {                       // → { sha, txt } ou null si le fichier n'existe pas encore
-  const r = await ghFetch('/contents/dashboard.json');
+async function ghRead(file = 'dashboard.json') { // → { sha, txt } ou null si le fichier n'existe pas encore
+  const r = await ghFetch('/contents/' + file);
   if (r.status === 404) return null;
   if (!r.ok) throw ghError(r);
   const j = await r.json();
   if (j.encoding === 'base64' && j.content) return { sha: j.sha, txt: b64dec(j.content) };
-  const raw = await ghFetch('/contents/dashboard.json', { raw: true });   // fichier > 1 Mo
+  const raw = await ghFetch('/contents/' + file, { raw: true });           // fichier > 1 Mo
   if (!raw.ok) throw ghError(raw);
   return { sha: j.sha, txt: await raw.text() };
 }
@@ -735,6 +854,7 @@ async function ghPull(force) {
   ghBusy = false;
   syncUI();
   if (push) await ghPush();
+  bgSync();
 }
 $('gConnect').onclick = async () => {
   const repo = $('gRepo').value.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/+$/, '');
@@ -754,7 +874,7 @@ $('gConnect').onclick = async () => {
     ghSha = cur ? cur.sha : null; syncErr = '';
     $('gToken').value = '';
     sdlg.close();
-    if (has) await ghPull(true); else await ghPush();
+    if (has) await ghPull(true); else { await ghPush(); bgSync(); }
     syncUI();
   } catch (e) {
     gh = prev; syncUI();
