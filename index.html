@@ -167,10 +167,7 @@ button.danger{color:#ef4444}
   <button id="bSync" title="Partager la configuration entre plusieurs postes via un fichier">⇄ Synchro</button>
   <button id="bBg" title="Choisir l'image de fond de la page">Fond</button>
   <button id="bAdd">+ Panel</button>
-  <button id="bExport" title="Sauvegarder la configuration dans un fichier">Exporter</button>
-  <button id="bImport" title="Restaurer une configuration">Importer</button>
 </div>
-<input type="file" id="fImport" accept="application/json,.json" hidden>
 <input type="file" id="fFile" accept="image/*" hidden>
 
 <dialog id="dlg">
@@ -804,25 +801,6 @@ $('bDel').onclick = () => {
 
 /* ---------- Barre d'outils ---------- */
 $('bAdd').onclick = () => openDlg('panel');
-$('bExport').onclick = () => {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 1)], { type: 'application/json' }));
-  a.download = 'dashboard.json';
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-};
-$('bImport').onclick = () => $('fImport').click();
-$('fImport').onchange = async e => {
-  const f = e.target.files[0]; e.target.value = '';
-  if (!f) return;
-  try {
-    const s = JSON.parse(await f.text());
-    if (!valid(s)) throw 0;
-    if (!confirm('Remplacer le dashboard actuel par le contenu de ce fichier ?')) return;
-    state = s; state.z = state.z || state.panels.length;
-    save(); render(); ensureCalendar();
-  } catch { alert("Ce fichier n'est pas une sauvegarde de dashboard valide."); }
-};
 
 // Un dépôt en dehors d'un panel ne doit pas faire quitter la page
 addEventListener('dragover', e => e.preventDefault());
