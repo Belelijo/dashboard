@@ -108,6 +108,28 @@ body.hasbg{background-size:cover;background-position:center;background-attachmen
 #sdlg .acts button{text-align:left}
 #sdlg small{display:block;color:var(--muted);font-size:11px}
 
+/* ---------- Petits écrans : panels empilés (classe « stack » posée sur body par render) ---------- */
+#bar{flex-wrap:wrap;justify-content:flex-end;max-width:calc(100vw - 28px)}
+body.stack #board{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;padding:12px;align-items:start;min-height:0}
+body.stack .panel{position:static!important;width:auto!important;height:auto!important;min-width:0}
+body.stack .panel.cal-p{grid-column:1/-1}
+body.stack .panel header{cursor:default;touch-action:auto}
+body.stack .panel header .hov{display:block}
+body.stack .resize{display:none}
+body.stack .links{overflow:visible}
+body.stack .cal{overflow-x:auto}
+body.stack .cg{margin:0 auto}
+body.stack .cg,body.stack .cg td.d{touch-action:manipulation}   /* le doigt fait défiler la page ; un appui coche un jour */
+body.stack #bar{position:static;justify-content:center;opacity:1;max-width:none;padding:4px 12px 16px}
+/* Calendrier vertical (smartphone) */
+.cg.v{width:100%;table-layout:fixed;font-size:11px}
+.cg.v th{font-size:10px}
+.cg.v tr>th:first-child{width:20px}
+.cg.v td.d{width:auto;min-width:0;height:26px}
+.cg.v td.n{width:auto;min-width:0;text-align:center;font-size:12px;height:24px}
+/* Pas de survol sur un écran tactile : en mode empilé, le crayon des raccourcis reste visible */
+body.stack .tile .edit{visibility:visible;opacity:.55}
+
 /* Dialogue */
 dialog{border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--fg);padding:18px;width:min(400px,92vw)}
 dialog::backdrop{background:rgb(0 0 0/.45)}
@@ -328,8 +350,18 @@ function btn(txt, title, cls, fn) {
   return b;
 }
 
+/* Mode « empilé » pour petits écrans : les panels se suivent dans l'ordre de leur position (haut → bas, gauche → droite),
+   sans déplacement ni redimensionnement. Actif sous 760 px de large, ou sur écran tactile trop étroit pour la disposition. */
+let stacked = false;
+function isStacked() {
+  const need = Math.max(0, ...state.panels.map(p => p.x + (p.w || (p.type === 'calendar' ? CAL_W : 280)))) + 20;
+  return innerWidth < 760 || (matchMedia('(pointer:coarse)').matches && innerWidth < need);
+}
 function render() {
-  board.replaceChildren(...state.panels.map(panelEl));
+  stacked = isStacked();
+  document.body.classList.toggle('stack', stacked);
+  const list = stacked ? [...state.panels].sort((a, b) => a.y - b.y || a.x - b.x) : state.panels;
+  board.replaceChildren(...list.map(panelEl));
   fit();
   applyBg();
 }
@@ -350,6 +382,7 @@ function fitHeader(el) {
 }
 function fit() {
   for (const el of board.children) fitHeader(el);
+  if (stacked) { board.style.minHeight = board.style.minWidth = ''; return; }
   let h = 0, w = 0;
   for (const el of board.children) { h = Math.max(h, el.offsetTop + el.offsetHeight); w = Math.max(w, el.offsetLeft + el.offsetWidth); }
   board.style.minHeight = `max(100vh, ${h + 80}px)`;
@@ -361,7 +394,8 @@ function panelEl(p) {
   el.className = 'panel' + (p.collapsed ? ' collapsed' : '');
   const isCal = p.type === 'calendar';
   el.style.cssText = `left:${p.x}px;top:${p.y}px;width:${isCal ? p.w || CAL_W : p.w}px;z-index:${p.z};--c:${p.color}`
-    + (isCal ? `;--cs:${calCell(p.w)}px` : p.h && !p.collapsed ? `;height:${p.h}px` : '');
+    + (isCal ? `;--cs:${calCell(stacked ? Math.min(innerWidth, 1100) - 26 : p.w)}px` : p.h && !p.collapsed ? `;height:${p.h}px` : '');
+  if (isCal) el.classList.add('cal-p');
 
   const hd = document.createElement('header');
   const h2 = document.createElement('h2'); h2.textContent = h2.title = p.title;
@@ -395,7 +429,7 @@ function panelEl(p) {
     b.ondblclick = () => { delete p.h; el.style.height = ''; save(); fit(); };
     handles.push(b);
   }
-  el.append(hd, isCal ? calEl() : links, ...handles);
+  el.append(hd, isCal ? calEl(stacked && innerWidth < 700) : links, ...handles);
 
   // Dépôts : raccourci déplacé, image (icône) ou lien venant d'une autre page
   el.ondragover = e => { e.preventDefault(); e.dataTransfer.dropEffect = e.dataTransfer.types.includes(DND) ? 'move' : 'copy'; el.classList.add('over'); };
@@ -447,7 +481,8 @@ function holidays(y) {
   return H;
 }
 
-function calEl() {
+const MONTHS3 = ['jan', 'fév', 'mar', 'avr', 'mai', 'juin', 'juil', 'aoû', 'sep', 'oct', 'nov', 'déc'];
+function calEl(vert) {
   const box = document.createElement('div');
   box.className = 'cal';
   const mk = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
@@ -466,18 +501,10 @@ function calEl() {
       btn('›', 'Année suivante', '', () => { calYear++; draw(); }),
       tot);
 
-    const table = mk('table', 'cg');
-    const head = mk('tr');
-    head.append(mk('th'));
-    for (let d = 1; d <= 31; d++) head.append(mk('th', '', d));
-    head.append(mk('th', '', 'Σ'));
-    table.append(head);
-    for (let m = 1; m <= 12; m++) {
-      const tr = mk('tr'), last = new Date(calYear, m, 0).getDate();
-      let n = 0;
-      tr.append(mk('th', 'm', MONTHS[m - 1]));
-      for (let d = 1; d <= 31; d++) {
-        if (d > last) { tr.append(mk('td')); continue; }
+    const table = mk('table', vert ? 'cg v' : 'cg');
+    const counts = Array(13).fill(0);                             // compteur par mois (indice 1 à 12)
+    const dayCell = (m, d) => {
+        if (d > new Date(calYear, m, 0).getDate()) return mk('td');
         const key = m + '-' + d, wd = new Date(calYear, m - 1, d).getDay();
         const td = mk('td', 'd', WD[wd]);
         td.dataset.k = key;
@@ -485,19 +512,32 @@ function calEl() {
         if (H[key]) td.classList.add('hol');
         else if (wd === 0 || wd === 6) td.classList.add('off');
         // Week-ends et fériés ne sont ni sélectionnables ni comptés (même s'ils avaient été cochés auparavant)
-        if (marks[key] && !H[key] && wd !== 0 && wd !== 6) { td.classList.add('on'); n++; }
+        if (marks[key] && !H[key] && wd !== 0 && wd !== 6) { td.classList.add('on'); counts[m]++; }
         if (calYear === now.getFullYear() && m === now.getMonth() + 1 && d === now.getDate()) td.classList.add('today');
-        tr.append(td);
+        return td;
+    };
+    const row = (...kids) => { const tr = mk('tr'); tr.append(...kids); table.append(tr); };
+    const days = [...Array(31).keys()].map(i => i + 1), months = days.slice(0, 12);
+    if (vert) {            // smartphone : mois en colonnes, jours en lignes, compteurs sur la dernière ligne
+      row(mk('th'), ...months.map(m => mk('th', '', MONTHS3[m - 1])));
+      for (const d of days) row(mk('th', '', d), ...months.map(m => dayCell(m, d)));
+      row(mk('th', '', 'Σ'), ...months.map(m => mk('td', 'n', counts[m] || '')));
+    } else {               // mois en lignes, jours en colonnes, compteurs dans la dernière colonne
+      row(mk('th'), ...days.map(d => mk('th', '', d)), mk('th', '', 'Σ'));
+      for (const m of months) {
+        const line = days.map(d => dayCell(m, d));
+        row(mk('th', 'm', MONTHS[m - 1]), ...line, mk('td', 'n', counts[m] || ''));
       }
-      tr.append(mk('td', 'n', n || ''));
-      table.append(tr);
-      total += n;
     }
+    total = counts.reduce((a, b) => a + b, 0);
     totB.textContent = total;
     // Clic = un jour ; glisser = plage de jours consécutifs (d'un mois à l'autre aussi).
     // La plage prend l'état inverse du jour de départ ; week-ends et fériés ne sont jamais sélectionnés.
     const closed = td => td.classList.contains('off') || td.classList.contains('hol');
-    const cells = [...table.querySelectorAll('td.d')];           // ordre du DOM = ordre chronologique
+    const cells = [...table.querySelectorAll('td.d')].sort((x, y) => {   // ordre chronologique, quelle que soit l'orientation
+      const [m1, d1] = x.dataset.k.split('-'), [m2, d2] = y.dataset.k.split('-');
+      return m1 - m2 || d1 - d2;
+    });
     const cellAt = e => {
       const t = document.elementFromPoint(e.clientX, e.clientY), td = t && t.closest('td.d');
       return td ? cells.indexOf(td) : -1;
@@ -555,6 +595,8 @@ function tileEl(p, l) {
   const n = document.createElement('span'); n.className = 'name'; n.textContent = l.name;
   a.append(iconEl(l.icon, l.url, l.name), n);
   a.ondragstart = e => { e.dataTransfer.setData(DND, JSON.stringify({ pid: p.id, lid: l.id })); e.dataTransfer.effectAllowed = 'copyMove'; };
+  // Au doigt : un appui long sur le raccourci ouvre sa fenêtre de modification
+  a.oncontextmenu = e => { if (e.pointerType === 'touch') { e.preventDefault(); openDlg('link', p, l); } };
   t.append(a, btn('✎', 'Modifier le raccourci', 'edit', () => openDlg('link', p, l)));
   return t;
 }
@@ -591,7 +633,7 @@ function track(e, handle, onMove, onEnd) {
   handle.addEventListener('pointercancel', up);
 }
 function dragPanel(e, p, el, hd) {
-  if (e.button || e.target.closest('button')) return;
+  if (stacked || e.button || e.target.closest('button')) return;
   const ox = p.x, oy = p.y;
   p.z = ++state.z; el.style.zIndex = p.z;
   track(e, hd, (dx, dy) => {
@@ -740,7 +782,11 @@ $('fImport').onchange = async e => {
 // Un dépôt en dehors d'un panel ne doit pas faire quitter la page
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => e.preventDefault());
-addEventListener('resize', fit);
+let lastW = innerWidth;
+addEventListener('resize', () => {   // changement de mode, ou largeur modifiée en mode empilé (rotation) : on redessine
+  if (isStacked() !== stacked || (stacked && innerWidth !== lastW)) render(); else fit();
+  lastW = innerWidth;
+});
 // Synchronisation entre onglets
 addEventListener('storage', e => { if (e.key === KEY && !dlg.open) { state = load(); render(); } });
 
