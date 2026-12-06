@@ -486,14 +486,42 @@ function calEl() {
       tr.append(mk('td', 'n', n || ''));
       table.append(tr);
     }
-    table.onclick = e => {
-      const td = e.target.closest('td.d');
-      if (!td) return;
-      state.cal = state.cal || {};
-      const y = state.cal[calYear] = state.cal[calYear] || {};
-      if (y[td.dataset.k]) delete y[td.dataset.k]; else y[td.dataset.k] = 1;
-      if (!Object.keys(y).length) delete state.cal[calYear];
-      save(); draw();
+    // Clic = un jour ; glisser = plage de jours consécutifs (d'un mois à l'autre aussi).
+    // La plage prend l'état inverse du jour de départ, et saute week-ends et fériés (sauf le jour de départ).
+    const cells = [...table.querySelectorAll('td.d')];           // ordre du DOM = ordre chronologique
+    const cellAt = e => {
+      const t = document.elementFromPoint(e.clientX, e.clientY), td = t && t.closest('td.d');
+      return td ? cells.indexOf(td) : -1;
+    };
+    table.onpointerdown = e => {
+      if (e.button) return;
+      const a = cellAt(e);
+      if (a < 0) return;
+      e.preventDefault();
+      const turnOn = !marks[cells[a].dataset.k];
+      let b = a;
+      const value = i => {
+        const td = cells[i], inRange = i >= Math.min(a, b) && i <= Math.max(a, b);
+        const skip = i !== a && (td.classList.contains('off') || td.classList.contains('hol'));
+        return inRange && !skip ? turnOn : !!marks[td.dataset.k];
+      };
+      const paint = () => cells.forEach((td, i) => td.classList.toggle('on', value(i)));
+      const end = commit => {
+        table.onpointermove = table.onpointerup = table.onpointercancel = null;
+        if (commit) {
+          const y = {};
+          cells.forEach((td, i) => { if (value(i)) y[td.dataset.k] = 1; });
+          state.cal = state.cal || {};
+          if (Object.keys(y).length) state.cal[calYear] = y; else delete state.cal[calYear];
+          save();
+        }
+        draw();
+      };
+      table.setPointerCapture(e.pointerId);
+      table.onpointermove = ev => { const i = cellAt(ev); if (i >= 0 && i !== b) { b = i; paint(); } };
+      table.onpointerup = () => end(true);
+      table.onpointercancel = () => end(false);
+      paint();
     };
     box.replaceChildren(bar, table);
   };
