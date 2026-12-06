@@ -515,7 +515,7 @@ function tileEl(p, l) {
   const t = document.createElement('div');
   t.className = 'tile'; t.dataset.id = l.id;
   const a = document.createElement('a');
-  a.href = l.url; a.title = l.url; a.rel = 'noopener';
+  a.href = l.url; a.title = l.url; a.target = '_blank'; a.rel = 'noopener';
   const n = document.createElement('span'); n.className = 'name'; n.textContent = l.name;
   a.append(iconEl(l.icon, l.url, l.name), n);
   a.ondragstart = e => { e.dataTransfer.setData(DND, JSON.stringify({ pid: p.id, lid: l.id })); e.dataTransfer.effectAllowed = 'copyMove'; };
