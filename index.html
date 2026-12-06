@@ -360,16 +360,21 @@ function isStacked() {
   const need = Math.max(0, ...state.panels.map(p => p.x + (p.w || (p.type === 'calendar' ? CAL_W : 280)))) + 20;
   return innerWidth < 760 || (matchMedia('(pointer:coarse)').matches && innerWidth < need);
 }
-/* Smartphone (écran tactile dont le petit côté fait moins de 600 px) : le calendrier est réduit par défaut en portrait,
-   ouvert en paysage. Cet état suit l'orientation et n'est pas sauvegardé, pour ne pas modifier la disposition sur ordinateur. */
-const phoneMQ = matchMedia('(pointer:coarse)'), portraitMQ = matchMedia('(orientation:portrait)');
+/* Calendrier vertical (mois en colonnes, jours en lignes) : affichage empilé de moins de 700 px de large. */
+const calVert = () => stacked && innerWidth < 700;
+/* Le calendrier est réduit par défaut quand il est vertical, ouvert sinon. Cet état automatique s'applique dès que le
+   calendrier est vertical, et toujours sur smartphone (écran tactile dont le petit côté fait moins de 600 px). Il suit la
+   disposition et n'est pas sauvegardé, pour ne pas modifier celle de l'ordinateur ; un clic sur le chevron le remplace
+   jusqu'au prochain changement de disposition. Ailleurs, le calendrier garde son état enregistré. */
+const phoneMQ = matchMedia('(pointer:coarse)');
 const isPhone = () => phoneMQ.matches && Math.min(screen.width, screen.height) < 600;
-let calPhoneCollapsed = portraitMQ.matches;
-portraitMQ.addEventListener('change', () => { calPhoneCollapsed = portraitMQ.matches; if (isPhone()) render(); });
-const isCollapsed = p => p.type === 'calendar' && isPhone() ? calPhoneCollapsed : p.collapsed;
+const calAuto = () => calVert() || isPhone();
+let calManual = null, calWasVert = null;
+const isCollapsed = p => p.type === 'calendar' && calAuto() ? (calManual ?? calVert()) : p.collapsed;
 
 function render() {
   stacked = isStacked();
+  if (calVert() !== calWasVert) { calWasVert = calVert(); calManual = null; }
   document.body.classList.toggle('stack', stacked);
   const list = stacked ? [...state.panels].sort((a, b) => a.y - b.y || a.x - b.x) : state.panels;
   board.replaceChildren(...list.map(panelEl));
@@ -418,7 +423,7 @@ function panelEl(p) {
     !isCal && btn('＋', 'Ajouter un raccourci', 'hov', () => openDlg('link', p)),
     btn('✎', 'Modifier le panel', 'hov', () => openDlg('panel', p)),
     btn('▾', 'Réduire / agrandir', 'chev', () => {
-      if (isCal && isPhone()) calPhoneCollapsed = !calPhoneCollapsed;   // smartphone : pas sauvegardé
+      if (isCal && calAuto()) calManual = !isCollapsed(p);   // état automatique : pas sauvegardé
       else { p.collapsed = !p.collapsed; save(); }
       el.classList.toggle('collapsed', isCollapsed(p));
       el.style.height = p.h && !p.collapsed && !isCal ? p.h + 'px' : ''; fit(); })
@@ -443,7 +448,7 @@ function panelEl(p) {
     b.ondblclick = () => { delete p.h; el.style.height = ''; save(); fit(); };
     handles.push(b);
   }
-  el.append(hd, isCal ? calEl(stacked && innerWidth < 700) : links, ...handles);
+  el.append(hd, isCal ? calEl(calVert()) : links, ...handles);
 
   // Dépôts : raccourci déplacé, image (icône) ou lien venant d'une autre page
   el.ondragover = e => { e.preventDefault(); e.dataTransfer.dropEffect = e.dataTransfer.types.includes(DND) ? 'move' : 'copy'; el.classList.add('over'); };
