@@ -360,6 +360,14 @@ function isStacked() {
   const need = Math.max(0, ...state.panels.map(p => p.x + (p.w || (p.type === 'calendar' ? CAL_W : 280)))) + 20;
   return innerWidth < 760 || (matchMedia('(pointer:coarse)').matches && innerWidth < need);
 }
+/* Smartphone (écran tactile dont le petit côté fait moins de 600 px) : le calendrier est réduit par défaut en portrait,
+   ouvert en paysage. Cet état suit l'orientation et n'est pas sauvegardé, pour ne pas modifier la disposition sur ordinateur. */
+const phoneMQ = matchMedia('(pointer:coarse)'), portraitMQ = matchMedia('(orientation:portrait)');
+const isPhone = () => phoneMQ.matches && Math.min(screen.width, screen.height) < 600;
+let calPhoneCollapsed = portraitMQ.matches;
+portraitMQ.addEventListener('change', () => { calPhoneCollapsed = portraitMQ.matches; if (isPhone()) render(); });
+const isCollapsed = p => p.type === 'calendar' && isPhone() ? calPhoneCollapsed : p.collapsed;
+
 function render() {
   stacked = isStacked();
   document.body.classList.toggle('stack', stacked);
@@ -394,7 +402,7 @@ function fit() {
 
 function panelEl(p) {
   const el = document.createElement('section');
-  el.className = 'panel' + (p.collapsed ? ' collapsed' : '');
+  el.className = 'panel' + (isCollapsed(p) ? ' collapsed' : '');
   const isCal = p.type === 'calendar';
   el.style.cssText = `left:${p.x}px;top:${p.y}px;width:${isCal ? p.w || CAL_W : p.w}px;z-index:${p.z};--c:${p.color}`
     + (isCal ? `;--cs:${calCell(stacked ? Math.min(innerWidth, 1100) - 26 : p.w)}px` : p.h && !p.collapsed ? `;height:${p.h}px` : '');
@@ -409,7 +417,10 @@ function panelEl(p) {
   acts.append(...[
     !isCal && btn('＋', 'Ajouter un raccourci', 'hov', () => openDlg('link', p)),
     btn('✎', 'Modifier le panel', 'hov', () => openDlg('panel', p)),
-    btn('▾', 'Réduire / agrandir', 'chev', () => { p.collapsed = !p.collapsed; save(); el.classList.toggle('collapsed', p.collapsed);
+    btn('▾', 'Réduire / agrandir', 'chev', () => {
+      if (isCal && isPhone()) calPhoneCollapsed = !calPhoneCollapsed;   // smartphone : pas sauvegardé
+      else { p.collapsed = !p.collapsed; save(); }
+      el.classList.toggle('collapsed', isCollapsed(p));
       el.style.height = p.h && !p.collapsed && !isCal ? p.h + 'px' : ''; fit(); })
   ].filter(Boolean));
   hd.onpointerdown = e => dragPanel(e, p, el, hd);
