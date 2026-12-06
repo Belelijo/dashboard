@@ -15,17 +15,20 @@ button{font:inherit;color:inherit;cursor:pointer}
 #board{position:relative;min-height:100vh}
 
 /* Panels */
-.panel{position:absolute;border:1.5px solid var(--c);border-radius:12px;overflow:hidden;
+.panel{position:absolute;display:flex;flex-direction:column;border:1.5px solid var(--c);border-radius:12px;overflow:hidden;
   background:color-mix(in srgb,var(--c) 10%,var(--surface));box-shadow:0 1px 3px rgb(0 0 0/.12)}
 .panel.drag{box-shadow:0 10px 28px rgb(0 0 0/.3);opacity:.95}
-.panel header{display:flex;align-items:center;gap:8px;padding:7px 8px 7px 10px;cursor:grab;user-select:none;
+.panel header{flex:none;display:flex;align-items:center;gap:8px;padding:7px 8px 7px 10px;cursor:grab;user-select:none;
   background:color-mix(in srgb,var(--c) 24%,var(--surface));touch-action:none}
 .panel.drag header{cursor:grabbing}
-.panel h2{flex:1;min-width:0;margin:0;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Le titre passe à la ligne dans un panel étroit plutôt que d'être coupé */
+.panel h2{flex:1;min-width:0;margin:0;font-size:14px;line-height:1.2;font-weight:600;overflow:hidden;overflow-wrap:anywhere;
+  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
 .panel header button{border:0;background:none;width:24px;height:24px;border-radius:6px;padding:0;font-size:14px;line-height:1;opacity:.55}
 .panel header button:hover{opacity:1;background:color-mix(in srgb,var(--c) 30%,transparent)}
-.panel header .hov{visibility:hidden}
-.panel:hover header .hov,.panel header .hov:focus-visible{visibility:visible}
+/* Les boutons + et ✎ ne prennent de la place qu'au survol : le titre garde toute la largeur le reste du temps */
+.panel header .hov{display:none}
+.panel:hover header .hov,.panel header:focus-within .hov{display:block}
 .panel.collapsed .links,.panel.collapsed .resize,.panel.collapsed .cal{display:none}
 
 /* Calendrier annuel */
@@ -36,22 +39,26 @@ button{font:inherit;color:inherit;cursor:pointer}
 .calbar .year{font-weight:600;font-size:15px;min-width:44px;text-align:center}
 .calbar .tot{margin-left:auto;font-size:13px}
 .calbar .tot b{font-size:15px}
-.cg{border-collapse:separate;border-spacing:2px;font-size:10px}
+.cg{border-collapse:separate;border-spacing:2px;font-size:max(8px,calc(var(--cs,20px)*.5))}
 .cg th{font-weight:500;color:var(--muted);text-align:center;padding:0}
-.cg th.m{text-align:left;padding-right:6px;font-size:12px;color:var(--fg)}
-.cg td.d{width:20px;height:20px;padding:0;text-align:center;border-radius:4px;cursor:pointer;user-select:none;
+.cg th.m{text-align:left;width:42px;min-width:42px;font-size:clamp(11px,calc(var(--cs,20px)*.6),15px);color:var(--fg);white-space:nowrap}
+.cg td.d{width:var(--cs,20px);min-width:var(--cs,20px);height:var(--cs,20px);padding:0;text-align:center;border-radius:4px;cursor:pointer;user-select:none;
   background:var(--surface);color:var(--muted)}
 .cg td.d:hover{box-shadow:0 0 0 1.5px var(--c)}
 .cg td.off{background:color-mix(in srgb,var(--fg) 32%,var(--surface));color:var(--fg)}
 .cg td.hol{background:color-mix(in srgb,var(--fg) 20%,var(--surface))}
 .cg td.on{background:var(--c);color:#fff;font-weight:700}
 .cg td.today{box-shadow:0 0 0 1.5px var(--fg)}
-.cg td.n{text-align:right;font-weight:600;font-size:12px;padding:0 0 0 8px;min-width:28px}
+.cg td.n{text-align:right;font-weight:600;font-size:clamp(11px,calc(var(--cs,20px)*.6),15px);padding:0;width:34px;min-width:34px}
 .chev{transition:transform .15s}
 .panel.collapsed .chev{transform:rotate(-90deg)}
-.links{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:4px;padding:8px;min-height:52px}
+.links{flex:1 1 auto;min-height:0;overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));align-content:start;gap:4px;padding:8px}
+.links:empty{min-height:52px;align-content:center}
 .links:empty::after{content:"Glissez un lien ici ou cliquez sur +";color:var(--muted);font-size:12px;grid-column:1/-1;align-self:center;text-align:center}
-.resize{position:absolute;top:36px;right:0;bottom:0;width:7px;cursor:ew-resize;touch-action:none}
+.resize{position:absolute;top:36px;right:0;bottom:14px;width:7px;cursor:ew-resize;touch-action:none}
+.resize.rb{top:auto;left:0;right:14px;bottom:0;width:auto;height:7px;cursor:ns-resize}
+.resize.rc{top:auto;right:0;bottom:0;width:14px;height:14px;cursor:nwse-resize}
+.panel:hover .resize.rc{background:linear-gradient(135deg,transparent 55%,color-mix(in srgb,var(--c) 70%,transparent) 55%)}
 .panel.over{outline:2px dashed var(--c);outline-offset:2px}
 
 /* Raccourcis */
@@ -155,12 +162,16 @@ button.danger{color:#ef4444}
 
 <input type="file" id="fBg" accept="image/*" hidden>
 <dialog id="wdlg">
-  <h3>Image de fond</h3>
+  <h3>Fond de la page</h3>
+  <div class="row">Couleur unie
+    <div class="sw"><input type="color" id="wColor" title="Choisir une couleur de fond"><span>Cliquez pour choisir une couleur (remplace l'image)</span></div>
+  </div>
+  <div class="row" style="margin-bottom:4px">Image</div>
   <div id="wDrop" tabindex="0">Glissez une image ici, collez-la (Ctrl+V)<br>ou cliquez pour choisir un fichier</div>
   <label>ou l'adresse d'une image en ligne<input type="text" id="wUrl" placeholder="https://…" autocomplete="off" spellcheck="false"></label>
   <p id="wMsg"></p>
   <footer>
-    <button type="button" id="wRemove" class="danger">Retirer le fond</button>
+    <button type="button" id="wRemove" class="danger">Fond par défaut</button>
     <span class="sp"></span>
     <button type="button" id="wApply">Utiliser l'adresse</button>
     <button type="button" id="wClose">Fermer</button>
@@ -319,15 +330,17 @@ function panelEl(p) {
   const el = document.createElement('section');
   el.className = 'panel' + (p.collapsed ? ' collapsed' : '');
   const isCal = p.type === 'calendar';
-  el.style.cssText = `left:${p.x}px;top:${p.y}px;${isCal ? '' : `width:${p.w}px;`}z-index:${p.z};--c:${p.color}`;
+  el.style.cssText = `left:${p.x}px;top:${p.y}px;width:${isCal ? p.w || CAL_W : p.w}px;z-index:${p.z};--c:${p.color}`
+    + (isCal ? `;--cs:${calCell(p.w)}px` : p.h && !p.collapsed ? `;height:${p.h}px` : '');
 
   const hd = document.createElement('header');
-  const h2 = document.createElement('h2'); h2.textContent = p.title;
+  const h2 = document.createElement('h2'); h2.textContent = h2.title = p.title;
   hd.append(...[
     iconEl(p.icon, '', p.title, '📁'), h2,
     !isCal && btn('＋', 'Ajouter un raccourci', 'hov', () => openDlg('link', p)),
     btn('✎', 'Modifier le panel', 'hov', () => openDlg('panel', p)),
-    btn('▾', 'Réduire / agrandir', 'chev', () => { p.collapsed = !p.collapsed; save(); el.classList.toggle('collapsed', p.collapsed); fit(); })
+    btn('▾', 'Réduire / agrandir', 'chev', () => { p.collapsed = !p.collapsed; save(); el.classList.toggle('collapsed', p.collapsed);
+      el.style.height = p.h && !p.collapsed && !isCal ? p.h + 'px' : ''; fit(); })
   ].filter(Boolean));
   hd.onpointerdown = e => dragPanel(e, p, el, hd);
   hd.ondblclick = e => { if (!e.target.closest('button')) openDlg('panel', p); };
@@ -336,12 +349,20 @@ function panelEl(p) {
   links.className = 'links';
   links.append(...p.links.map(l => tileEl(p, l)));
 
-  const rz = document.createElement('div');
-  rz.className = 'resize'; rz.title = 'Redimensionner';
-  rz.onpointerdown = e => resizePanel(e, p, el, rz);
-
-  if (isCal) el.append(hd, calEl());
-  else el.append(hd, links, rz);
+  // Poignées : bord droit (largeur), bord bas (hauteur), coin (les deux). Le calendrier garde ses proportions.
+  const handle = (cls, mode, title) => {
+    const h = document.createElement('div');
+    h.className = cls; h.title = title;
+    h.onpointerdown = e => resizePanel(e, p, el, h, mode);
+    return h;
+  };
+  const handles = [handle('resize', 'w', 'Redimensionner'), handle('resize rc', isCal ? 'w' : 'wh', 'Redimensionner')];
+  if (!isCal) {
+    const b = handle('resize rb', 'h', 'Redimensionner en hauteur (double-clic : hauteur automatique)');
+    b.ondblclick = () => { delete p.h; el.style.height = ''; save(); fit(); };
+    handles.push(b);
+  }
+  el.append(hd, isCal ? calEl() : links, ...handles);
 
   // Dépôts : raccourci déplacé, image (icône) ou lien venant d'une autre page
   el.ondragover = e => { e.preventDefault(); e.dataTransfer.dropEffect = e.dataTransfer.types.includes(DND) ? 'move' : 'copy'; el.classList.add('over'); };
@@ -513,11 +534,21 @@ function dragPanel(e, p, el, hd) {
     el.style.left = p.x + 'px'; el.style.top = p.y + 'px';
   }, () => { el.classList.remove('drag'); save(); fit(); });
 }
-function resizePanel(e, p, el, rz) {
+const CAL_W = 780;
+/* Taille d'une case du calendrier pour une largeur de panel donnée (le reste : marges, colonnes mois et Σ, espacements) */
+const calCell = w => Math.max(10, ((w || CAL_W) - 172) / 31);
+function resizePanel(e, p, el, handle, mode) {
   if (e.button) return;
   e.preventDefault();
-  const ow = p.w;
-  track(e, rz, dx => { p.w = Math.max(160, snap(ow + dx)); el.style.width = p.w + 'px'; }, () => { save(); fit(); });
+  const isCal = p.type === 'calendar', ow = el.offsetWidth, oh = el.offsetHeight;
+  track(e, handle, (dx, dy) => {
+    if (mode !== 'h') {
+      p.w = Math.min(isCal ? 1600 : 2400, Math.max(isCal ? 480 : 110, snap(ow + dx)));
+      el.style.width = p.w + 'px';
+      if (isCal) el.style.setProperty('--cs', calCell(p.w) + 'px');
+    }
+    if (mode !== 'w' && !isCal) { p.h = Math.max(70, snap(oh + dy)); el.style.height = p.h + 'px'; }
+  }, () => { save(); fit(); });
 }
 
 /* ---------- Dialogue d'édition ---------- */
@@ -652,13 +683,28 @@ addEventListener('storage', e => { if (e.key === KEY && !dlg.open) { state = loa
    dans ce navigateur sous BG_KEY, et dans le dépôt GitHub sous background.txt. */
 const BG_KEY = 'dashboard.bg';
 const wdlg = $('wdlg');
-function bgCache() { try { return JSON.parse(localStorage.getItem(BG_KEY)); } catch { return null; } }
+let bgMem = null;   // image embarquée, conservée dans IndexedDB (trop lourde pour localStorage)
+function bgCache() { return bgMem; }
+function bgStore(o) {
+  bgMem = o;
+  idb('readwrite', s => o ? s.put(o, 'bg') : s.delete('bg')).catch(() => {});
+}
+async function loadBg() {
+  try {
+    bgMem = (await idb('readonly', s => s.get('bg'))) || null;
+    const old = localStorage.getItem(BG_KEY);          // ancienne version : image dans localStorage
+    if (old) { if (!bgMem) bgStore(JSON.parse(old)); localStorage.removeItem(BG_KEY); }
+  } catch {}
+  applyBg();
+}
+const readData = blob => new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = ko; r.readAsDataURL(blob); });
 function applyBg() {
   const b = state.bg, c = b && !b.url ? bgCache() : null;
   const src = b ? (b.url || (c && c.v === b.v ? c.data : '')) : '';
   const ok = /^(https?:\/\/|data:image\/)/.test(src);
   document.body.style.backgroundImage = ok ? `url("${src.replace(/["\\\n\r]/g, encodeURIComponent)}")` : '';
   document.body.classList.toggle('hasbg', ok);
+  document.body.style.backgroundColor = /^#[0-9a-f]{6}$/i.test(state.bgColor || '') ? state.bgColor : '';
 }
 async function setBg(src) {
   if (!src) return;
@@ -670,22 +716,27 @@ async function setBg(src) {
     if (remote) img.crossOrigin = 'anonymous';
     const u = src instanceof Blob ? URL.createObjectURL(src) : src;
     await new Promise((ok, ko) => { img.onload = ok; img.onerror = ko; img.src = u; });
-    const w = img.naturalWidth || 1920, h = img.naturalHeight || 1080, k = Math.min(1, 1920 / Math.max(w, h));
-    const c = document.createElement('canvas');
-    c.width = Math.round(w * k); c.height = Math.round(h * k);
-    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-    data = c.toDataURL('image/jpeg', 0.82);
+    const w = img.naturalWidth || 1920, h = img.naturalHeight || 1080, CAP = 3840;
+    if (src instanceof Blob && Math.max(w, h) <= CAP && src.size <= 4e6 && /^image\/(jpeg|png|webp|avif)$/.test(src.type)) {
+      data = await readData(src);                      // fichier raisonnable : gardé tel quel, sans perte
+    } else {                                           // sinon réduit à la 4K, en haute qualité
+      const k = Math.min(1, CAP / Math.max(w, h));
+      const c = document.createElement('canvas'), ctx = c.getContext('2d');
+      c.width = Math.round(w * k); c.height = Math.round(h * k);
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      data = c.toDataURL('image/jpeg', 0.9);
+    }
     if (src instanceof Blob) URL.revokeObjectURL(u);
   } catch {
     if (!remote) { $('wMsg').textContent = "Cette image n'a pas pu être lue."; return; }
   }
   const v = Date.now();
   if (data) {
-    try { localStorage.setItem(BG_KEY, JSON.stringify({ v, data, up: false })); }
-    catch { $('wMsg').textContent = 'Image trop volumineuse pour le stockage du navigateur.'; return; }
+    bgStore({ v, data, up: false });
     state.bg = { v };
   } else {            // site distant qui interdit la copie : on référence simplement l'adresse
-    localStorage.removeItem(BG_KEY);
+    bgStore(null);
     state.bg = { v, url: src };
   }
   applyBg();
@@ -706,13 +757,13 @@ async function bgSync() {
       if (cur) body.sha = cur.sha;
       const r = await ghFetch('/contents/background.txt', { method: 'PUT', body: JSON.stringify(body) });
       if (!r.ok) throw ghError(r);
-      localStorage.setItem(BG_KEY, JSON.stringify({ ...c, up: true }));
+      bgStore({ ...c, up: true });
     } else {
       const cur = await ghRead('background.txt');
       if (!cur) return;
       const j = JSON.parse(cur.txt);
       if (j.v === b.v && /^data:image\//.test(j.data)) {
-        localStorage.setItem(BG_KEY, JSON.stringify({ v: j.v, data: j.data, up: true }));
+        bgStore({ v: j.v, data: j.data, up: true });
         applyBg();
       }
     }
@@ -721,15 +772,24 @@ async function bgSync() {
 $('bBg').onclick = () => {
   $('wMsg').textContent = '';
   $('wUrl').value = (state.bg && state.bg.url) || '';
-  $('wRemove').hidden = !state.bg;
+  $('wRemove').hidden = !state.bg && !state.bgColor;
+  $('wColor').value = state.bgColor || defaultBg();
   wdlg.showModal();
 };
+function defaultBg() {   // couleur de fond du thème, convertie en #rrggbb pour le sélecteur
+  const c = document.createElement('canvas').getContext('2d');
+  c.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#f1f2f5';
+  return c.fillStyle;
+}
 $('wClose').onclick = () => wdlg.close();
-$('wRemove').onclick = () => { delete state.bg; localStorage.removeItem(BG_KEY); applyBg(); wdlg.close(); save(); };
+$('wRemove').onclick = () => { delete state.bg; delete state.bgColor; bgStore(null); applyBg(); wdlg.close(); save(); };
+// Couleur unie : aperçu en direct pendant le choix, enregistrement à la validation. Elle remplace l'image.
+$('wColor').oninput = e => { state.bgColor = e.target.value; delete state.bg; applyBg(); $('wRemove').hidden = false; };
+$('wColor').onchange = () => { bgStore(null); save(); };
 $('wApply').onclick = () => {
   const u = $('wUrl').value.trim();
   if (!/^https?:\/\/\S+$/.test(u)) { $('wMsg').textContent = "Indiquez une adresse complète commençant par https://"; return; }
-  localStorage.removeItem(BG_KEY);
+  bgStore(null);
   state.bg = { v: Date.now(), url: u };
   applyBg(); wdlg.close(); save();
 };
@@ -981,7 +1041,7 @@ async function initSync() {
 
 render();
 ensureCalendar();
-initSync();
+loadBg().then(initSync);
 </script>
 </body>
 </html>
