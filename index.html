@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard</title>
+<style>
+:root{color-scheme:light dark;--bg:#f1f2f5;--fg:#1f2430;--muted:#6b7280;--surface:#ffffff;--line:#d5d9e0}
+@media (prefers-color-scheme:dark){:root{--bg:#13151a;--fg:#e7e9ee;--muted:#9299a8;--surface:#1e2128;--line:#363b47}}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{background:var(--bg);color:var(--fg);font:14px/1.35 system-ui,"Segoe UI",sans-serif}
+button{font:inherit;color:inherit;cursor:pointer}
+#board{position:relative;min-height:100vh}
+
+/* Panels */
+.panel{position:absolute;border:1.5px solid var(--c);border-radius:12px;overflow:hidden;
+  background:color-mix(in srgb,var(--c) 10%,var(--surface));box-shadow:0 1px 3px rgb(0 0 0/.12)}
+.panel.drag{box-shadow:0 10px 28px rgb(0 0 0/.3);opacity:.95}
+.panel header{display:flex;align-items:center;gap:8px;padding:7px 8px 7px 10px;cursor:grab;user-select:none;
+  background:color-mix(in srgb,var(--c) 24%,var(--surface));touch-action:none}
+.panel.drag header{cursor:grabbing}
+.panel h2{flex:1;min-width:0;margin:0;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.panel header button{border:0;background:none;width:24px;height:24px;border-radius:6px;padding:0;font-size:14px;line-height:1;opacity:.55}
+.panel header button:hover{opacity:1;background:color-mix(in srgb,var(--c) 30%,transparent)}
+.panel header .hov{visibility:hidden}
+.panel:hover header .hov,.panel header .hov:focus-visible{visibility:visible}
+.panel.collapsed .links,.panel.collapsed .resize,.panel.collapsed .cal{display:none}
+
+/* Calendrier annuel */
+.cal{padding:8px 10px 10px}
+.calbar{display:flex;align-items:center;gap:4px;margin-bottom:6px}
+.calbar button{border:0;background:none;width:24px;height:24px;border-radius:6px;padding:0;font-size:16px;line-height:1}
+.calbar button:hover{background:color-mix(in srgb,var(--c) 30%,transparent)}
+.calbar .year{font-weight:600;font-size:15px;min-width:44px;text-align:center}
+.calbar .tot{margin-left:auto;font-size:13px}
+.calbar .tot b{font-size:15px}
+.cg{border-collapse:separate;border-spacing:2px;font-size:10px}
+.cg th{font-weight:500;color:var(--muted);text-align:center;padding:0}
+.cg th.m{text-align:left;padding-right:6px;font-size:12px;color:var(--fg)}
+.cg td.d{width:20px;height:20px;padding:0;text-align:center;border-radius:4px;cursor:pointer;user-select:none;
+  background:var(--surface);color:var(--muted)}
+.cg td.d:hover{box-shadow:0 0 0 1.5px var(--c)}
+.cg td.off{background:color-mix(in srgb,var(--fg) 32%,var(--surface));color:var(--fg)}
+.cg td.hol{background:color-mix(in srgb,var(--fg) 20%,var(--surface))}
+.cg td.on{background:var(--c);color:#fff;font-weight:700}
+.cg td.today{box-shadow:0 0 0 1.5px var(--fg)}
+.cg td.n{text-align:right;font-weight:600;font-size:12px;padding:0 0 0 8px;min-width:28px}
+.chev{transition:transform .15s}
+.panel.collapsed .chev{transform:rotate(-90deg)}
+.links{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:4px;padding:8px;min-height:52px}
+.links:empty::after{content:"Glissez un lien ici ou cliquez sur +";color:var(--muted);font-size:12px;grid-column:1/-1;align-self:center;text-align:center}
+.resize{position:absolute;top:36px;right:0;bottom:0;width:7px;cursor:ew-resize;touch-action:none}
+.panel.over{outline:2px dashed var(--c);outline-offset:2px}
+
+/* Raccourcis */
+.tile{position:relative;border-radius:10px}
+.tile a{display:flex;flex-direction:column;align-items:center;gap:5px;padding:8px 4px 6px;border-radius:10px;
+  text-decoration:none;color:inherit;font-size:12px;text-align:center}
+.tile a:hover,.tile a:focus-visible{background:color-mix(in srgb,var(--c) 22%,transparent)}
+.tile .name{max-width:100%;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+.tile .edit{position:absolute;top:1px;right:1px;width:20px;height:20px;border:0;border-radius:6px;padding:0;font-size:11px;
+  background:var(--surface);box-shadow:0 0 0 1px var(--line);visibility:hidden}
+.tile:hover .edit,.tile .edit:focus-visible{visibility:visible}
+
+/* Icônes */
+.ico{display:grid;place-items:center;flex:none;overflow:hidden;width:var(--s);height:var(--s);font-size:calc(var(--s)*.8);line-height:1}
+.ico img{width:100%;height:100%;object-fit:contain;display:block}
+.ico.letter{border-radius:25%;background:color-mix(in srgb,var(--c,#64748b) 35%,var(--surface));font-size:calc(var(--s)*.5);font-weight:600;text-transform:uppercase}
+header .ico{--s:22px}
+.tile .ico{--s:36px}
+
+/* Barre d'outils */
+#bar{position:fixed;right:14px;bottom:14px;display:flex;gap:6px;z-index:100000;opacity:.6;transition:opacity .15s}
+#bar:hover,#bar:focus-within{opacity:1}
+#bar button,dialog button{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:6px 11px}
+#bar button:hover,dialog button:hover{border-color:var(--muted)}
+#bar.attn{opacity:1}
+#bar button.warn{background:#f59e0b;border-color:#f59e0b;color:#1f2430;font-weight:600}
+#sdlg p{margin:0 0 12px;font-size:13px}
+#sdlg .acts{display:flex;flex-direction:column;gap:8px}
+#sdlg .acts button{text-align:left}
+#sdlg small{display:block;color:var(--muted);font-size:11px}
+
+/* Dialogue */
+dialog{border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--fg);padding:18px;width:min(400px,92vw)}
+dialog::backdrop{background:rgb(0 0 0/.45)}
+dialog h3{margin:0 0 12px;font-size:16px}
+dialog label,dialog .row{display:block;margin-bottom:11px;font-size:12px;color:var(--muted)}
+#sdlg h4{margin:14px 0 8px;font-size:13px}
+#sdlg small a{color:inherit}
+dialog input[type=text],dialog input[type=password]{display:block;width:100%;margin-top:3px;padding:7px 9px;border:1px solid var(--line);border-radius:8px;
+  background:var(--bg);color:var(--fg);font:inherit}
+.sw{display:flex;gap:6px;align-items:center;margin-top:4px;flex-wrap:wrap}
+.sw button{width:24px;height:24px;border-radius:50%;padding:0;border:2px solid transparent;background:var(--k)}
+.sw button.on{border-color:var(--fg)}
+.sw input{width:34px;height:28px;padding:0;border:0;background:none}
+.iconrow{display:flex;gap:10px;margin-top:4px}
+#drop{flex:1;display:flex;align-items:center;gap:10px;padding:10px;border:2px dashed var(--line);border-radius:10px;cursor:pointer;color:var(--muted);font-size:12px}
+#drop.over,#drop:focus-visible{border-color:#3b82f6;outline:none}
+#drop .ico{--s:44px}
+.iconside{display:flex;flex-direction:column;gap:6px;width:120px}
+.iconside input[type=text]{margin:0}
+.iconside button{padding:4px 8px;font-size:12px}
+dialog footer{display:flex;gap:8px;margin-top:16px}
+dialog footer .sp{flex:1}
+button.primary{background:#3b82f6;border-color:#3b82f6;color:#fff}
+button.danger{color:#ef4444}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div id="board"></div>
+
+<div id="bar">
+  <button id="bSync" title="Partager la configuration entre plusieurs postes via un fichier">⇄ Synchro</button>
+  <button id="bAdd">+ Panel</button>
+  <button id="bExport" title="Sauvegarder la configuration dans un fichier">Exporter</button>
+  <button id="bImport" title="Restaurer une configuration">Importer</button>
+</div>
+<input type="file" id="fImport" accept="application/json,.json" hidden>
+<input type="file" id="fFile" accept="image/*" hidden>
+
+<dialog id="dlg">
+  <form id="frm">
+    <h3 id="dTitle"></h3>
+    <label>Nom<input type="text" id="fName" autocomplete="off"></label>
+    <label id="rUrl">Adresse<input type="text" id="fUrl" placeholder="https://…" autocomplete="off"></label>
+    <div class="row" id="rColor">Couleur
+      <div class="sw" id="sw"><input type="color" id="fColor" title="Autre couleur"></div>
+    </div>
+    <div class="row">Icône
+      <div class="iconrow">
+        <div id="drop" tabindex="0"><span id="prev"></span><span>Glissez une image ici, collez-la (Ctrl+V) ou cliquez pour choisir un fichier</span></div>
+        <div class="iconside">
+          <input type="text" id="fEmoji" placeholder="ou un emoji 🙂" autocomplete="off">
+          <button type="button" id="bNoIcon">Icône par défaut</button>
+        </div>
+      </div>
+    </div>
+    <footer>
+      <button type="button" id="bDel" class="danger">Supprimer</button>
+      <span class="sp"></span>
+      <button type="button" id="bCancel">Annuler</button>
+      <button class="primary">Enregistrer</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog id="sdlg">
+  <h3>Synchronisation entre postes</h3>
+  <p id="sStatus"></p>
+  <div id="sSetup">
+  <h4>Par GitHub (tous postes, tous navigateurs)</h4>
+  <label>Dépôt privé qui contient les données<input type="text" id="gRepo" placeholder="compte/dashboard-data" autocomplete="off" spellcheck="false"></label>
+  <label>Jeton d'accès (conservé dans ce navigateur)<input type="password" id="gToken" placeholder="github_pat_…" autocomplete="off"></label>
+  <button type="button" id="gConnect" class="primary">Connecter</button>
+  <h4>Par fichier local (dossier Drive, Chrome/Edge)</h4>
+  <div class="acts">
+    <button type="button" id="sCreate">Créer le fichier de synchro
+      <small>Premier poste : enregistre ce dashboard dans un fichier de votre dossier synchronisé (Drive, OneDrive…).</small></button>
+    <button type="button" id="sOpen">Ouvrir un fichier existant
+      <small>Autres postes : remplace le dashboard de ce poste par celui du fichier.</small></button>
+  </div>
+  </div>
+  <div class="acts"><button type="button" id="sStop" class="danger">Arrêter la synchro sur ce poste
+    <small>Le dashboard reste affiché ici ; il n'est simplement plus partagé.</small></button></div>
+  <footer><span class="sp"></span><button type="button" id="sClose">Fermer</button></footer>
+</dialog>
+
+<script>
+const KEY = 'dashboard.v1';
+const DND = 'application/x-dashboard-link';
+const COLORS = ['#3b82f6','#10b981','#f59e0b','#ef4444','#8b5cf6','#ec4899','#14b8a6','#64748b'];
+const $ = id => document.getElementById(id);
+const uid = () => Math.random().toString(36).slice(2, 10);
+const snap = v => Math.round(v / 10) * 10;
+const board = $('board');
+
+/* ---------- État ---------- */
+function defaults() {
+  const L = (name, url) => ({ id: uid(), name, url, icon: '' });
+  return { z: 3, panels: [
+    { id: uid(), title: 'Quotidien', icon: '☀️', color: COLORS[0], x: 20, y: 20, w: 280, z: 1, collapsed: false, links: [
+      L('Gmail', 'https://mail.google.com'), L('Agenda', 'https://calendar.google.com'), L('Drive', 'https://drive.google.com') ] },
+    { id: uid(), title: 'Dev', icon: '🛠️', color: COLORS[1], x: 320, y: 20, w: 280, z: 2, collapsed: false, links: [
+      L('GitHub', 'https://github.com'), L('MDN', 'https://developer.mozilla.org'), L('Stack Overflow', 'https://stackoverflow.com') ] },
+    { id: uid(), title: 'Veille', icon: '📰', color: COLORS[2], x: 620, y: 20, w: 280, z: 3, collapsed: false, links: [
+      L('Hacker News', 'https://news.ycombinator.com'), L('Wikipédia', 'https://fr.wikipedia.org') ] },
+  ] };
+}
+function load() {
+  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && Array.isArray(s.panels)) return s; } catch {}
+  return defaults();
+}
+let state = load();
+function store() {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); }
+  catch { alert("Impossible d'enregistrer : le stockage du navigateur est plein. Supprimez quelques icônes personnalisées."); }
+}
+/* Toute modification passe par save() : horodatage, copie locale, puis fichier de synchro s'il y en a un. */
+function save() {
+  state.rev = Date.now();
+  store();
+  queueWrite();
+}
+const valid = s => !!s && Array.isArray(s.panels) && s.panels.every(p => p && Array.isArray(p.links));
+
+/* ---------- Icônes ---------- */
+const isImg = s => /^(data:image|https?:|blob:)/.test(s || '');
+const host = url => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } };
+
+function iconEl(icon, url, name, fallback) {
+  const el = document.createElement('span');
+  el.className = 'ico';
+  const letter = () => {
+    el.textContent = fallback || (name || host(url) || '?').trim().charAt(0) || '?';
+    if (!fallback) el.classList.add('letter');
+  };
+  const image = (src, onFail) => {
+    const img = new Image();
+    img.draggable = false; img.alt = '';
+    img.onerror = () => { img.remove(); onFail(); };
+    img.src = src;
+    el.append(img);
+  };
+  if (isImg(icon)) image(icon, letter);
+  else if (icon) el.textContent = icon;
+  else if (url && host(url)) { try { image(new URL(url).origin + '/favicon.ico', letter); } catch { letter(); } }
+  else letter();
+  return el;
+}
+
+/* Récupère une image depuis un glisser-déposer (fichier, <img> d'une page, ou URL d'image). Lecture synchrone obligatoire. */
+function imageFrom(dt) {
+  const f = [...dt.files].find(f => f.type.startsWith('image/'));
+  if (f) return f;
+  const html = dt.getData('text/html');
+  if (html) {
+    const img = new DOMParser().parseFromString(html, 'text/html').querySelector('img[src]');
+    if (img && isImg(img.getAttribute('src'))) return img.getAttribute('src');
+  }
+  const u = urlFrom(dt, true);
+  return u && (u.startsWith('data:image') || /\.(png|svg|jpe?g|webp|gif|ico|avif)(\?|#|$)/i.test(u)) ? u : null;
+}
+function urlFrom(dt, any) {
+  const u = (dt.getData('text/uri-list').split(/\r?\n/).find(l => l && !l.startsWith('#')) || dt.getData('text/plain') || '').trim();
+  return (/^https?:\/\/\S+$/.test(u) || (any && u.startsWith('data:image'))) ? u : '';
+}
+
+/* Convertit en petite image embarquée (data URL) pour qu'elle reste disponible hors ligne. */
+async function toIcon(src) {
+  let url = src, remote = false, svg;
+  if (src instanceof Blob) {
+    svg = src.type.includes('svg');
+    url = await new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = ko; r.readAsDataURL(src); });
+  } else {
+    remote = /^https?:/.test(src);
+    svg = /\.svg(\?|#|$)|^data:image\/svg/i.test(src);
+  }
+  try {
+    const img = new Image();
+    if (remote) img.crossOrigin = 'anonymous';
+    await new Promise((ok, ko) => { img.onload = ok; img.onerror = ko; img.src = url; });
+    const S = 96, w = img.naturalWidth || S, h = img.naturalHeight || S;
+    const k = svg ? Math.min(S / w, S / h) : Math.min(1, S / w, S / h);
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL('image/png');
+  } catch {
+    // Site distant qui interdit la copie : on garde simplement l'adresse de l'image.
+    return remote || String(url).startsWith('data:image') ? url : '';
+  }
+}
+
+/* ---------- Rendu ---------- */
+function btn(txt, title, cls, fn) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.textContent = txt; b.title = title; b.setAttribute('aria-label', title);
+  if (cls) b.className = cls;
+  b.onclick = e => { e.preventDefault(); e.stopPropagation(); fn(e); };
+  return b;
+}
+
+function render() {
+  board.replaceChildren(...state.panels.map(panelEl));
+  fit();
+}
+function fit() {
+  let h = 0, w = 0;
+  for (const el of board.children) { h = Math.max(h, el.offsetTop + el.offsetHeight); w = Math.max(w, el.offsetLeft + el.offsetWidth); }
+  board.style.minHeight = `max(100vh, ${h + 80}px)`;
+  board.style.minWidth = (w + 20) + 'px';
+}
+
+function panelEl(p) {
+  const el = document.createElement('section');
+  el.className = 'panel' + (p.collapsed ? ' collapsed' : '');
+  const isCal = p.type === 'calendar';
+  el.style.cssText = `left:${p.x}px;top:${p.y}px;${isCal ? '' : `width:${p.w}px;`}z-index:${p.z};--c:${p.color}`;
+
+  const hd = document.createElement('header');
+  const h2 = document.createElement('h2'); h2.textContent = p.title;
+  hd.append(...[
+    iconEl(p.icon, '', p.title, '📁'), h2,
+    !isCal && btn('＋', 'Ajouter un raccourci', 'hov', () => openDlg('link', p)),
+    btn('✎', 'Modifier le panel', 'hov', () => openDlg('panel', p)),
+    btn('▾', 'Réduire / agrandir', 'chev', () => { p.collapsed = !p.collapsed; save(); el.classList.toggle('collapsed', p.collapsed); fit(); })
+  ].filter(Boolean));
+  hd.onpointerdown = e => dragPanel(e, p, el, hd);
+  hd.ondblclick = e => { if (!e.target.closest('button')) openDlg('panel', p); };
+
+  const links = document.createElement('div');
+  links.className = 'links';
+  links.append(...p.links.map(l => tileEl(p, l)));
+
+  const rz = document.createElement('div');
+  rz.className = 'resize'; rz.title = 'Redimensionner';
+  rz.onpointerdown = e => resizePanel(e, p, el, rz);
+
+  if (isCal) el.append(hd, calEl());
+  else el.append(hd, links, rz);
+
+  // Dépôts : raccourci déplacé, image (icône) ou lien venant d'une autre page
+  el.ondragover = e => { e.preventDefault(); e.dataTransfer.dropEffect = e.dataTransfer.types.includes(DND) ? 'move' : 'copy'; el.classList.add('over'); };
+  el.ondragleave = e => { if (!el.contains(e.relatedTarget)) el.classList.remove('over'); };
+  el.ondrop = async e => {
+    e.preventDefault(); e.stopPropagation();
+    el.classList.remove('over');
+    const dt = e.dataTransfer, tile = e.target.closest('.tile'), onHeader = !!e.target.closest('header');
+    const moved = dt.getData(DND);
+    if (isCal && (moved || !onHeader)) return;
+    if (moved) { moveLink(JSON.parse(moved), p, tile && tile.dataset.id); return; }
+    const img = imageFrom(dt);
+    if (img && (tile || onHeader)) {
+      const target = tile ? p.links.find(l => l.id === tile.dataset.id) : p;
+      const icon = await toIcon(img);
+      if (icon && target) { target.icon = icon; save(); render(); }
+      return;
+    }
+    const url = urlFrom(dt);
+    if (isCal || !url || img === url) return;
+    let name = '';
+    const html = dt.getData('text/html');
+    if (html) name = (new DOMParser().parseFromString(html, 'text/html').body.textContent || '').trim().slice(0, 40);
+    const link = { id: uid(), name: name && !/^https?:/.test(name) ? name : host(url), url, icon: '' };
+    const i = tile ? p.links.findIndex(l => l.id === tile.dataset.id) : -1;
+    p.links.splice(i < 0 ? p.links.length : i, 0, link);
+    p.collapsed = false;
+    save(); render();
+  };
+  return el;
+}
+
+/* ---------- Calendrier annuel ---------- */
+const MONTHS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+const WD = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
+const WDL = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+let calYear = new Date().getFullYear();
+
+/* Jours fériés français (métropole) : clé "mois-jour" → nom */
+function holidays(y) {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4,
+    f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30,
+    i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451),
+    em = Math.floor((h + l - 7 * m + 114) / 31), ed = (h + l - 7 * m + 114) % 31 + 1; // dimanche de Pâques
+  const H = { '1-1': "Jour de l'an", '5-1': 'Fête du Travail', '5-8': 'Victoire 1945', '7-14': 'Fête nationale',
+    '8-15': 'Assomption', '11-1': 'Toussaint', '11-11': 'Armistice 1918', '12-25': 'Noël' };
+  const add = (n, name) => { const t = new Date(y, em - 1, ed + n); H[(t.getMonth() + 1) + '-' + t.getDate()] = name; };
+  add(1, 'Lundi de Pâques'); add(39, 'Ascension'); add(50, 'Lundi de Pentecôte');
+  return H;
+}
+
+function calEl() {
+  const box = document.createElement('div');
+  box.className = 'cal';
+  const mk = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+
+  const draw = () => {
+    const marks = (state.cal && state.cal[calYear]) || {};
+    const H = holidays(calYear), now = new Date();
+    const bar = mk('div', 'calbar');
+    const tot = mk('span', 'tot');
+    tot.append(`Total ${calYear} : `, mk('b', '', Object.keys(marks).length));
+    bar.append(
+      btn('‹', 'Année précédente', '', () => { calYear--; draw(); }),
+      mk('span', 'year', calYear),
+      btn('›', 'Année suivante', '', () => { calYear++; draw(); }),
+      tot);
+
+    const table = mk('table', 'cg');
+    const head = mk('tr');
+    head.append(mk('th'));
+    for (let d = 1; d <= 31; d++) head.append(mk('th', '', d));
+    head.append(mk('th', '', 'Σ'));
+    table.append(head);
+    for (let m = 1; m <= 12; m++) {
+      const tr = mk('tr'), last = new Date(calYear, m, 0).getDate();
+      let n = 0;
+      tr.append(mk('th', 'm', MONTHS[m - 1]));
+      for (let d = 1; d <= 31; d++) {
+        if (d > last) { tr.append(mk('td')); continue; }
+        const key = m + '-' + d, wd = new Date(calYear, m - 1, d).getDay();
+        const td = mk('td', 'd', WD[wd]);
+        td.dataset.k = key;
+        td.title = `${WDL[wd]} ${d} ${MONTHS[m - 1]} ${calYear}` + (H[key] ? ` — ${H[key]}` : '');
+        if (H[key]) td.classList.add('hol');
+        else if (wd === 0 || wd === 6) td.classList.add('off');
+        if (marks[key]) { td.classList.add('on'); n++; }
+        if (calYear === now.getFullYear() && m === now.getMonth() + 1 && d === now.getDate()) td.classList.add('today');
+        tr.append(td);
+      }
+      tr.append(mk('td', 'n', n || ''));
+      table.append(tr);
+    }
+    table.onclick = e => {
+      const td = e.target.closest('td.d');
+      if (!td) return;
+      state.cal = state.cal || {};
+      const y = state.cal[calYear] = state.cal[calYear] || {};
+      if (y[td.dataset.k]) delete y[td.dataset.k]; else y[td.dataset.k] = 1;
+      if (!Object.keys(y).length) delete state.cal[calYear];
+      save(); draw();
+    };
+    box.replaceChildren(bar, table);
+  };
+  draw();
+  return box;
+}
+
+/* Le calendrier est un panel spécial, unique : on le crée (centré) s'il n'existe pas encore. */
+function ensureCalendar() {
+  if (state.panels.some(p => p.type === 'calendar')) return;
+  let y = 20;
+  for (const el of board.children) y = Math.max(y, el.offsetTop + el.offsetHeight + 30);
+  state.panels.push({ id: uid(), type: 'calendar', title: 'Calendrier', icon: '📅', color: COLORS[4],
+    x: Math.max(20, snap((innerWidth - 780) / 2)), y: snap(y), w: 0, z: ++state.z, collapsed: false, links: [] });
+  save(); render();
+}
+
+function tileEl(p, l) {
+  const t = document.createElement('div');
+  t.className = 'tile'; t.dataset.id = l.id;
+  const a = document.createElement('a');
+  a.href = l.url; a.title = l.url; a.rel = 'noopener';
+  const n = document.createElement('span'); n.className = 'name'; n.textContent = l.name;
+  a.append(iconEl(l.icon, l.url, l.name), n);
+  a.ondragstart = e => { e.dataTransfer.setData(DND, JSON.stringify({ pid: p.id, lid: l.id })); e.dataTransfer.effectAllowed = 'copyMove'; };
+  t.append(a, btn('✎', 'Modifier le raccourci', 'edit', () => openDlg('link', p, l)));
+  return t;
+}
+
+function moveLink({ pid, lid }, to, beforeId) {
+  if (beforeId === lid) return;
+  const from = state.panels.find(x => x.id === pid);
+  const i = from ? from.links.findIndex(l => l.id === lid) : -1;
+  if (i < 0) return;
+  const [l] = from.links.splice(i, 1);
+  const j = beforeId ? to.links.findIndex(x => x.id === beforeId) : -1;
+  to.links.splice(j < 0 ? to.links.length : j, 0, l);
+  save(); render();
+}
+
+/* ---------- Déplacement / redimensionnement des panels ---------- */
+function track(e, handle, onMove, onEnd) {
+  const sx = e.clientX + scrollX, sy = e.clientY + scrollY;
+  let moved = false;
+  handle.setPointerCapture(e.pointerId);
+  const mv = ev => {
+    const dx = ev.clientX + scrollX - sx, dy = ev.clientY + scrollY - sy;
+    if (!moved && Math.hypot(dx, dy) < 4) return;
+    moved = true; onMove(dx, dy);
+  };
+  const up = () => {
+    handle.removeEventListener('pointermove', mv);
+    handle.removeEventListener('pointerup', up);
+    handle.removeEventListener('pointercancel', up);
+    onEnd(moved);
+  };
+  handle.addEventListener('pointermove', mv);
+  handle.addEventListener('pointerup', up);
+  handle.addEventListener('pointercancel', up);
+}
+function dragPanel(e, p, el, hd) {
+  if (e.button || e.target.closest('button')) return;
+  const ox = p.x, oy = p.y;
+  p.z = ++state.z; el.style.zIndex = p.z;
+  track(e, hd, (dx, dy) => {
+    el.classList.add('drag');
+    p.x = Math.max(0, snap(ox + dx)); p.y = Math.max(0, snap(oy + dy));
+    el.style.left = p.x + 'px'; el.style.top = p.y + 'px';
+  }, () => { el.classList.remove('drag'); save(); fit(); });
+}
+function resizePanel(e, p, el, rz) {
+  if (e.button) return;
+  e.preventDefault();
+  const ow = p.w;
+  track(e, rz, dx => { p.w = Math.max(160, snap(ow + dx)); el.style.width = p.w + 'px'; }, () => { save(); fit(); });
+}
+
+/* ---------- Dialogue d'édition ---------- */
+const dlg = $('dlg');
+let ed = null; // { kind, panel, link, icon, isNew }
+
+function openDlg(kind, panel, link) {
+  const isNew = kind === 'panel' ? !panel : !link;
+  const src = kind === 'panel' ? panel : link;
+  ed = { kind, panel, link, isNew, icon: src ? src.icon : '' };
+  $('dTitle').textContent = (isNew ? 'Nouveau ' : 'Modifier le ') + (kind === 'panel' ? 'panel' : 'raccourci');
+  $('fName').value = src ? (kind === 'panel' ? src.title : src.name) : '';
+  $('fUrl').value = link ? link.url : '';
+  $('rUrl').hidden = kind === 'panel';
+  $('rColor').hidden = kind !== 'panel';
+  $('bDel').hidden = isNew || (kind === 'panel' && panel.type === 'calendar');
+  setColor(kind === 'panel' && panel ? panel.color : COLORS[state.panels.length % COLORS.length]);
+  $('fEmoji').value = isImg(ed.icon) ? '' : ed.icon;
+  preview();
+  dlg.showModal();
+  (kind === 'link' && isNew ? $('fUrl') : $('fName')).focus();
+}
+function setColor(c) {
+  $('fColor').value = c;
+  for (const b of $('sw').querySelectorAll('button')) b.classList.toggle('on', b.dataset.c === c.toLowerCase());
+  dlg.style.setProperty('--c', c);
+}
+function preview() {
+  const fb = ed.kind === 'panel' ? '📁' : '';
+  $('prev').replaceChildren(iconEl(ed.icon, ed.kind === 'link' ? normUrl($('fUrl').value) : '', $('fName').value, fb));
+}
+function normUrl(u) {
+  u = u.trim();
+  if (!u) return '';
+  return /^[a-z][a-z0-9+.-]*:/i.test(u) ? u : 'https://' + u;
+}
+async function setIcon(src) {
+  if (!src) return;
+  const icon = await toIcon(src);
+  if (!icon) { alert("Cette image n'a pas pu être lue."); return; }
+  ed.icon = icon; $('fEmoji').value = ''; preview();
+}
+
+for (const c of COLORS) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.dataset.c = c; b.style.setProperty('--k', c); b.title = c;
+  b.onclick = () => setColor(c);
+  $('sw').insertBefore(b, $('fColor'));
+}
+$('fColor').oninput = e => setColor(e.target.value);
+$('fEmoji').oninput = e => { ed.icon = e.target.value.trim(); preview(); };
+$('fName').oninput = $('fUrl').onchange = () => preview();
+$('bNoIcon').onclick = () => { ed.icon = ''; $('fEmoji').value = ''; preview(); };
+$('bCancel').onclick = () => dlg.close();
+
+const drop = $('drop');
+drop.onclick = () => $('fFile').click();
+drop.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('fFile').click(); } };
+drop.ondragover = e => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; drop.classList.add('over'); };
+drop.ondragleave = () => drop.classList.remove('over');
+drop.ondrop = e => { e.preventDefault(); e.stopPropagation(); drop.classList.remove('over'); setIcon(imageFrom(e.dataTransfer)); };
+$('fFile').onchange = e => { setIcon(e.target.files[0]); e.target.value = ''; };
+dlg.addEventListener('paste', e => {
+  const f = [...e.clipboardData.files].find(f => f.type.startsWith('image/'));
+  if (f) { e.preventDefault(); setIcon(f); }
+});
+
+$('frm').onsubmit = e => {
+  e.preventDefault();
+  const name = $('fName').value.trim();
+  if (ed.kind === 'panel') {
+    const vals = { title: name || 'Sans titre', color: $('fColor').value, icon: ed.icon };
+    if (ed.isNew) {
+      let y = 20;
+      for (const el of board.children) y = Math.max(y, el.offsetTop + el.offsetHeight + 20);
+      state.panels.push({ id: uid(), x: 20, y: snap(y), w: 280, z: ++state.z, collapsed: false, links: [], ...vals });
+    } else Object.assign(ed.panel, vals);
+  } else {
+    const url = normUrl($('fUrl').value);
+    if (!url) { $('fUrl').focus(); return; }
+    const vals = { name: name || host(url) || url, url, icon: ed.icon };
+    if (ed.isNew) { ed.panel.links.push({ id: uid(), ...vals }); ed.panel.collapsed = false; }
+    else Object.assign(ed.link, vals);
+  }
+  dlg.close(); save(); render();
+  if (ed.kind === 'panel' && ed.isNew) board.lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+};
+$('bDel').onclick = () => {
+  if (ed.kind === 'panel') {
+    const n = ed.panel.links.length;
+    if (!confirm(`Supprimer le panel « ${ed.panel.title} »` + (n ? ` et ses ${n} raccourci(s) ?` : ' ?'))) return;
+    state.panels = state.panels.filter(p => p !== ed.panel);
+  } else {
+    if (!confirm(`Supprimer le raccourci « ${ed.link.name} » ?`)) return;
+    ed.panel.links = ed.panel.links.filter(l => l !== ed.link);
+  }
+  dlg.close(); save(); render();
+};
+
+/* ---------- Barre d'outils ---------- */
+$('bAdd').onclick = () => openDlg('panel');
+$('bExport').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 1)], { type: 'application/json' }));
+  a.download = 'dashboard.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+$('bImport').onclick = () => $('fImport').click();
+$('fImport').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try {
+    const s = JSON.parse(await f.text());
+    if (!valid(s)) throw 0;
+    if (!confirm('Remplacer le dashboard actuel par le contenu de ce fichier ?')) return;
+    state = s; state.z = state.z || state.panels.length;
+    save(); render(); ensureCalendar();
+  } catch { alert("Ce fichier n'est pas une sauvegarde de dashboard valide."); }
+};
+
+// Un dépôt en dehors d'un panel ne doit pas faire quitter la page
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => e.preventDefault());
+addEventListener('resize', fit);
+// Synchronisation entre onglets
+addEventListener('storage', e => { if (e.key === KEY && !dlg.open) { state = load(); render(); } });
+
+/* ---------- Synchro par fichier (dossier Drive / OneDrive…) ----------
+   Le fichier choisi est relu à l'ouverture de la page et à chaque retour sur l'onglet,
+   et réécrit à chaque modification. En cas de divergence, la version la plus récente (rev) gagne. */
+const sdlg = $('sdlg');
+const FILE_TYPES = [{ description: 'Dashboard', accept: { 'application/json': ['.json'] } }];
+let fh = null, fhOk = false, forcePull = false, fileStamp = 0, wTimer = 0, syncErr = '';
+
+const idb = (mode, fn) => new Promise((ok, ko) => {
+  const r = indexedDB.open('dashboard', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('kv');
+  r.onerror = () => ko(r.error);
+  r.onsuccess = () => {
+    const tx = r.result.transaction('kv', mode), q = fn(tx.objectStore('kv'));
+    tx.oncomplete = () => { r.result.close(); ok(q.result); };
+    tx.onerror = () => ko(tx.error);
+  };
+});
+
+function syncUI() {
+  const b = $('bSync'), on = !!gh || !!fh, need = !gh && !!fh && !fhOk;
+  b.textContent = need ? '⚠ Réactiver la synchro' : on ? (syncErr ? '⇄ Synchro ⚠' : '⇄ Synchro ✓') : '⇄ Synchro';
+  b.classList.toggle('warn', need);
+  $('bar').classList.toggle('attn', need || (on && !!syncErr));
+  $('sStatus').textContent =
+    gh ? `GitHub : ${gh.repo} — ${syncErr || 'synchro active.'}`
+    : fh ? `Fichier lié : ${fh.name}` + (syncErr ? ` — ${syncErr}` : fhOk ? ' — synchro active.' : ' — autorisation à redonner.')
+    : "Aucune synchro : la configuration reste propre à ce navigateur.";
+  $('sSetup').hidden = on;
+  $('sStop').parentElement.hidden = !on;
+  $('sCreate').disabled = $('sOpen').disabled = !window.showOpenFilePicker;
+}
+
+/* ----- Synchro GitHub : dashboard.json dans un dépôt privé, via l'API « contents » ----- */
+const GH_KEY = 'dashboard.gh';
+let gh = null, ghSha = null, ghBusy = false, ghDirty = false, ghTimer = 0, ghLast = 0;
+try { const g = JSON.parse(localStorage.getItem(GH_KEY)); if (g && g.repo && g.token) gh = g; } catch {}
+
+const b64enc = s => { const b = new TextEncoder().encode(s); let o = ''; for (let i = 0; i < b.length; i += 0x8000) o += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(o); };
+const b64dec = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s/g, '')), c => c.charCodeAt(0)));
+function ghError(r) {
+  const e = new Error('github ' + r.status);
+  e.ghMsg = r.status === 401 ? 'jeton refusé (invalide ou expiré).'
+    : r.status === 403 ? 'accès refusé (droits du jeton insuffisants ou quota atteint).'
+    : r.status === 404 ? 'dépôt introuvable, ou jeton sans accès à ce dépôt.'
+    : `erreur GitHub ${r.status}.`;
+  return e;
+}
+function ghFetch(url, opt = {}) {
+  return fetch('https://api.github.com/repos/' + gh.repo + url, { cache: 'no-store', ...opt,
+    headers: { Authorization: 'Bearer ' + gh.token, Accept: opt.raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json' } });
+}
+async function ghRead() {                       // → { sha, txt } ou null si le fichier n'existe pas encore
+  const r = await ghFetch('/contents/dashboard.json');
+  if (r.status === 404) return null;
+  if (!r.ok) throw ghError(r);
+  const j = await r.json();
+  if (j.encoding === 'base64' && j.content) return { sha: j.sha, txt: b64dec(j.content) };
+  const raw = await ghFetch('/contents/dashboard.json', { raw: true });   // fichier > 1 Mo
+  if (!raw.ok) throw ghError(raw);
+  return { sha: j.sha, txt: await raw.text() };
+}
+async function ghPush(leaving) {
+  if (!gh) return;
+  if (ghBusy) { ghDirty = true; return; }
+  ghBusy = true;
+  try {
+    do {
+      ghDirty = false;
+      const body = { message: 'Mise à jour du dashboard', content: b64enc(JSON.stringify(state)) };
+      const put = () => {
+        if (ghSha) body.sha = ghSha; else delete body.sha;
+        const payload = JSON.stringify(body);
+        return ghFetch('/contents/dashboard.json', { method: 'PUT', body: payload, keepalive: !!leaving && payload.length < 60000 });
+      };
+      let r = await put();
+      if (r.status === 409 || r.status === 422) {   // le fichier a changé entre-temps : on reprend sa version courante
+        const cur = await ghRead();
+        ghSha = cur ? cur.sha : null;
+        r = await put();
+      }
+      if (!r.ok) throw ghError(r);
+      ghSha = (await r.json()).content.sha;
+    } while (ghDirty);
+    syncErr = '';
+  } catch (e) { syncErr = e.ghMsg || 'GitHub injoignable, nouvel essai à la prochaine modification.'; }
+  ghBusy = false;
+  syncUI();
+}
+async function ghPull(force) {
+  if (!gh || ghBusy || ghTimer) return;
+  if (!force && Date.now() - ghLast < 15000) return;
+  ghLast = Date.now(); ghBusy = true;
+  let push = false;
+  try {
+    const cur = await ghRead();
+    if (!cur || !cur.txt.trim()) { ghSha = cur ? cur.sha : null; push = true; }
+    else if (force || cur.sha !== ghSha) {
+      const s = JSON.parse(cur.txt);
+      if (!valid(s)) throw new Error('format');
+      if (force || (s.rev || 0) > (state.rev || 0)) {
+        if (dlg.open) ghLast = 0;                   // on ne remplace rien pendant une édition
+        else { ghSha = cur.sha; state = s; store(); render(); ensureCalendar(); }
+      } else { ghSha = cur.sha; push = (state.rev || 0) > (s.rev || 0); }
+    }
+    syncErr = '';
+  } catch (e) { syncErr = e.ghMsg || (e instanceof SyntaxError || e.message === 'format' ? 'le fichier dashboard.json du dépôt est illisible.' : 'GitHub injoignable.'); }
+  ghBusy = false;
+  syncUI();
+  if (push) await ghPush();
+}
+$('gConnect').onclick = async () => {
+  const repo = $('gRepo').value.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/+$/, '');
+  const token = $('gToken').value.trim();
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !token) { $('sStatus').textContent = 'Indiquez le dépôt sous la forme compte/depot, ainsi que le jeton.'; return; }
+  const prev = gh;
+  gh = { repo, token };
+  $('sStatus').textContent = 'Connexion…';
+  try {
+    const r = await ghFetch('');
+    if (!r.ok) throw ghError(r);
+    const cur = await ghRead(), has = !!cur && !!cur.txt.trim();
+    if (has && !confirm("Un dashboard existe déjà dans ce dépôt.\n\nOK : l'utiliser sur ce poste (il remplace le dashboard affiché ici).")) { gh = prev; syncUI(); return; }
+    fh = null; fhOk = false;
+    idb('readwrite', s => s.delete('fh')).catch(() => {});
+    localStorage.setItem(GH_KEY, JSON.stringify(gh));
+    ghSha = cur ? cur.sha : null; syncErr = '';
+    $('gToken').value = '';
+    sdlg.close();
+    if (has) await ghPull(true); else await ghPush();
+    syncUI();
+  } catch (e) {
+    gh = prev; syncUI();
+    $('sStatus').textContent = 'Connexion impossible : ' + (e.ghMsg || 'GitHub injoignable.');
+  }
+};
+function syncFail(e) {
+  if (e && (e.name === 'NotAllowedError' || e.name === 'NotFoundError')) fhOk = false;
+  syncErr = e && e.name === 'NotFoundError' ? 'fichier introuvable.' : 'dernière lecture/écriture en échec.';
+  fileStamp = 0;
+  syncUI();
+}
+function queueWrite() {
+  if (gh) {   // regroupe les modifications rapprochées en un seul commit
+    clearTimeout(ghTimer);
+    ghTimer = setTimeout(() => { ghTimer = 0; ghPush(); }, 2000);
+    return;
+  }
+  if (!fh || !fhOk) return;
+  clearTimeout(wTimer);
+  wTimer = setTimeout(() => { wTimer = 0; pushFile(); }, 400);
+}
+async function pushFile() {
+  if (!fh || !fhOk) return;
+  try {
+    const w = await fh.createWritable();
+    await w.write(JSON.stringify(state));
+    await w.close();
+    fileStamp = (await fh.getFile()).lastModified;
+    syncErr = ''; syncUI();
+  } catch (e) { syncFail(e); }
+}
+async function pullFile() {
+  if (!fh || !fhOk || wTimer) return;
+  try {
+    const f = await fh.getFile();
+    if (!forcePull && f.lastModified === fileStamp) return;
+    const txt = await f.text();
+    if (!txt.trim()) { forcePull = false; return pushFile(); }   // fichier neuf : on y met ce dashboard
+    const s = JSON.parse(txt);
+    if (!valid(s)) throw new Error('format');
+    if (forcePull || (s.rev || 0) > (state.rev || 0)) {
+      if (dlg.open) return;                                      // on ne remplace rien pendant une édition
+      state = s; store(); render(); ensureCalendar();
+    } else if ((state.rev || 0) > (s.rev || 0)) { await pushFile(); return; }
+    forcePull = false; fileStamp = f.lastModified;
+    syncErr = ''; syncUI();
+  } catch (e) { syncFail(e); }
+}
+async function linkFile(h, replaceLocal) {
+  gh = null; localStorage.removeItem(GH_KEY);
+  fh = h; forcePull = replaceLocal; fileStamp = 0; syncErr = '';
+  fhOk = (await h.queryPermission({ mode: 'readwrite' })) === 'granted'
+      || (await h.requestPermission({ mode: 'readwrite' }).catch(() => '')) === 'granted';
+  await idb('readwrite', s => s.put(h, 'fh')).catch(() => {});
+  sdlg.close();
+  if (fhOk) await (replaceLocal ? pullFile() : pushFile());
+  syncUI();
+}
+
+$('bSync').onclick = async () => {
+  if (!gh && fh && !fhOk) {
+    fhOk = (await fh.requestPermission({ mode: 'readwrite' }).catch(() => '')) === 'granted';
+    if (fhOk) { syncErr = ''; await pullFile(); }
+    syncUI();
+    return;
+  }
+  syncUI(); sdlg.showModal();
+};
+$('sClose').onclick = () => sdlg.close();
+$('sCreate').onclick = async () => {
+  try { await linkFile(await showSaveFilePicker({ suggestedName: 'dashboard.json', types: FILE_TYPES }), false); }
+  catch (e) { if (e.name !== 'AbortError') syncFail(e); }
+};
+$('sOpen').onclick = async () => {
+  try { const [h] = await showOpenFilePicker({ types: FILE_TYPES }); await linkFile(h, true); }
+  catch (e) { if (e.name !== 'AbortError') syncFail(e); }
+};
+$('sStop').onclick = async () => {
+  fh = null; fhOk = false; syncErr = '';
+  gh = null; ghSha = null; clearTimeout(ghTimer); ghTimer = 0;
+  localStorage.removeItem(GH_KEY);
+  await idb('readwrite', s => s.delete('fh')).catch(() => {});
+  syncUI();
+};
+const pullAny = () => gh ? ghPull() : pullFile();
+addEventListener('focus', pullAny);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) pullAny();
+  else if (gh && ghTimer) { clearTimeout(ghTimer); ghTimer = 0; ghPush(true); }   // on quitte l'onglet : envoi immédiat
+});
+
+async function initSync() {
+  if (gh) { await ghPull(); syncUI(); return; }
+  if (window.showOpenFilePicker) {
+    try { fh = (await idb('readonly', s => s.get('fh'))) || null; } catch {}
+    if (fh) {
+      fhOk = (await fh.queryPermission({ mode: 'readwrite' })) === 'granted';
+      if (fhOk) await pullFile();
+    }
+  }
+  syncUI();
+}
+
+render();
+ensureCalendar();
+initSync();
+</script>
+</body>
+</html>
