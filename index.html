@@ -171,7 +171,6 @@ button.danger{color:#ef4444}
 <body>
 <div id="sNote" role="status" hidden>
   <span>Ce poste n'est pas encore configuré : renseignez la synchronisation pour retrouver votre dashboard.</span>
-  <button type="button" id="nSetup">Configurer</button>
   <button type="button" id="nClose" title="Masquer" aria-label="Masquer">✕</button>
 </div>
 <div id="board"></div>
@@ -232,8 +231,8 @@ button.danger{color:#ef4444}
   <p id="sStatus"></p>
   <div id="sSetup">
   <h4>Par GitHub (tous postes, tous navigateurs)</h4>
-  <label>Dépôt privé qui contient les données<input type="text" id="gRepo" placeholder="compte/dashboard-data" autocomplete="off" spellcheck="false"></label>
-  <label>Jeton d'accès (conservé dans ce navigateur)<input type="password" id="gToken" placeholder="github_pat_…" autocomplete="off"></label>
+  <label>Jeton d'accès (conservé dans ce navigateur)<input type="password" id="gToken" placeholder="github_pat_…" autocomplete="off">
+    <small>Jeton GitHub limité à votre seul dépôt privé de données (Contents : lecture et écriture). Le dépôt est retrouvé automatiquement à partir du jeton.</small></label>
   <button type="button" id="gConnect" class="primary">Connecter</button>
   <h4>Par fichier local (dossier Drive, Chrome/Edge)</h4>
   <div class="acts">
@@ -242,6 +241,10 @@ button.danger{color:#ef4444}
     <button type="button" id="sOpen">Ouvrir un fichier existant
       <small>Autres postes : remplace le dashboard de ce poste par celui du fichier.</small></button>
   </div>
+  </div>
+  <div id="gAsk" hidden>
+    <p>Un dashboard existe déjà dans votre dépôt de données. L'utiliser sur ce poste ? Il remplace le dashboard affiché ici.</p>
+    <footer><span class="sp"></span><button type="button" id="gNo">Annuler</button><button type="button" id="gYes" class="primary">Utiliser ce dashboard</button></footer>
   </div>
   <div class="acts"><button type="button" id="sStop" class="danger">Arrêter la synchro sur ce poste
     <small>Le dashboard reste affiché ici ; il n'est simplement plus partagé.</small></button></div>
@@ -979,18 +982,20 @@ function syncUI() {
   $('bar').classList.toggle('attn', need || !on || !!syncErr);
   $('sNote').hidden = on || noteClosed;      // poste pas encore configuré : bandeau d'invitation
   $('sStatus').textContent =
-    gh ? `GitHub : ${gh.repo} — ${syncErr || 'synchro active.'}`
+    ghAsking ? ''
+    : gh ? `GitHub — ${syncErr || 'synchro active.'}`
     : fh ? `Fichier lié : ${fh.name}` + (syncErr ? ` — ${syncErr}` : fhOk ? ' — synchro active.' : ' — autorisation à redonner.')
     : "Ce poste n'est pas encore configuré : renseignez la synchronisation ci-dessous pour retrouver votre dashboard. "
       + "En attendant, la configuration reste propre à ce navigateur.";
-  $('sSetup').hidden = on;
+  $('sSetup').hidden = on || ghAsking;
+  $('gAsk').hidden = !ghAsking;
   $('sStop').parentElement.hidden = !on;
   $('sCreate').disabled = $('sOpen').disabled = !window.showOpenFilePicker;
 }
 
 /* ----- Synchro GitHub : dashboard.json dans un dépôt privé, via l'API « contents » ----- */
 const GH_KEY = 'dashboard.gh';
-let gh = null, ghSha = null, ghBusy = false, ghDirty = false, ghTimer = 0, ghLast = 0;
+let gh = null, ghSha = null, ghBusy = false, ghDirty = false, ghTimer = 0, ghLast = 0, ghAsking = false;
 try { const g = JSON.parse(localStorage.getItem(GH_KEY)); if (g && g.repo && g.token) gh = g; } catch {}
 
 const b64enc = s => { const b = new TextEncoder().encode(s); let o = ''; for (let i = 0; i < b.length; i += 0x8000) o += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(o); };
@@ -1003,19 +1008,44 @@ function ghError(r) {
     : `erreur GitHub ${r.status}.`;
   return e;
 }
-function ghFetch(url, opt = {}) {
-  return fetch('https://api.github.com/repos/' + gh.repo + url, { cache: 'no-store', ...opt,
-    headers: { Authorization: 'Bearer ' + gh.token, Accept: opt.raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json' } });
-}
-async function ghRead(file = 'dashboard.json') { // → { sha, txt } ou null si le fichier n'existe pas encore
-  const r = await ghFetch('/contents/' + file);
+const ghApi = (token, path, opt = {}) => fetch('https://api.github.com' + path, { cache: 'no-store', ...opt,
+  headers: { Authorization: 'Bearer ' + token, Accept: opt.raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json' } });
+const ghFetch = (url, opt, g = gh) => ghApi(g.token, '/repos/' + g.repo + url, opt);
+async function ghRead(file = 'dashboard.json', g = gh) { // → { sha, txt } ou null si le fichier n'existe pas encore
+  const r = await ghFetch('/contents/' + file, {}, g);
   if (r.status === 404) return null;
   if (!r.ok) throw ghError(r);
   const j = await r.json();
   if (j.encoding === 'base64' && j.content) return { sha: j.sha, txt: b64dec(j.content) };
-  const raw = await ghFetch('/contents/' + file, { raw: true });           // fichier > 1 Mo
+  const raw = await ghFetch('/contents/' + file, { raw: true }, g);        // fichier > 1 Mo
   if (!raw.ok) throw ghError(raw);
   return { sha: j.sha, txt: await raw.text() };
+}
+/* Le nom du dépôt de données n'est écrit nulle part dans le code : il est retrouvé à partir du jeton, parmi les
+   dépôts privés auxquels celui-ci donne accès. Celui qui contient déjà dashboard.json est retenu ; à défaut
+   (premier poste), le jeton doit ne donner accès qu'à un seul dépôt privé. */
+async function ghFind(token) {
+  const fail = msg => Object.assign(new Error('github'), { ghMsg: msg });
+  const repos = [];
+  for (let page = 1; page <= 3; page++) {
+    const r = await ghApi(token, '/user/repos?per_page=100&page=' + page);
+    if (!r.ok) throw ghError(r);
+    const list = await r.json();
+    repos.push(...list.filter(x => x.private).map(x => x.full_name));
+    if (list.length < 100) break;
+  }
+  if (!repos.length) throw fail('ce jeton ne donne accès à aucun dépôt privé.');
+  const found = [];
+  for (let i = 0; i < repos.length; i += 8)
+    await Promise.all(repos.slice(i, i + 8).map(async repo => {
+      const r = await ghApi(token, '/repos/' + repo + '/contents/dashboard.json');
+      if (r.ok) found.push(repo);
+      else if (r.status === 401) throw ghError(r);
+    }));
+  if (found.length === 1) return found[0];
+  if (found.length > 1) throw fail('plusieurs dépôts contiennent un dashboard : limitez le jeton au seul dépôt de données.');
+  if (repos.length === 1) return repos[0];
+  throw fail("aucun dashboard trouvé, et le jeton donne accès à plusieurs dépôts privés : limitez-le au seul dépôt de données.");
 }
 async function ghPush(leaving) {
   if (!gh) return;
@@ -1067,18 +1097,30 @@ async function ghPull(force) {
   if (push) await ghPush();
   bgSync();
 }
+/* Question posée dans la fenêtre elle-même (un confirm() du navigateur peut être bloqué sans prévenir). */
+function ghAsk() {
+  return new Promise(ok => {
+    const done = v => { ghAsking = false; sdlg.removeEventListener('close', no); syncUI(); ok(v); };
+    const no = () => done(false);
+    ghAsking = true; syncUI();
+    $('gYes').onclick = () => done(true);
+    $('gNo').onclick = no;
+    sdlg.addEventListener('close', no);
+    $('gYes').focus();
+  });
+}
 $('gConnect').onclick = async () => {
-  const repo = $('gRepo').value.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/+$/, '');
-  const token = $('gToken').value.trim();
-  if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !token) { $('sStatus').textContent = 'Indiquez le dépôt sous la forme compte/depot, ainsi que le jeton.'; return; }
-  const prev = gh;
-  gh = { repo, token };
+  const token = $('gToken').value.trim(), b = $('gConnect');
+  if (!token) { $('sStatus').textContent = "Indiquez le jeton d'accès."; $('gToken').focus(); return; }
+  if (/[^\x21-\x7e]/.test(token)) { $('sStatus').textContent = 'Ce jeton contient des caractères inattendus : recopiez-le en entier, sans espace.'; return; }
+  b.disabled = true;
   $('sStatus').textContent = 'Connexion…';
   try {
-    const r = await ghFetch('');
-    if (!r.ok) throw ghError(r);
-    const cur = await ghRead(), has = !!cur && !!cur.txt.trim();
-    if (has && !confirm("Un dashboard existe déjà dans ce dépôt.\n\nOK : l'utiliser sur ce poste (il remplace le dashboard affiché ici).")) { gh = prev; syncUI(); return; }
+    // gh n'est renseigné qu'une fois la connexion validée : rien n'est lu ni écrit avant
+    const g = { repo: await ghFind(token), token };
+    const cur = await ghRead('dashboard.json', g), has = !!cur && !!cur.txt.trim();
+    if (has && !(await ghAsk())) { $('sStatus').textContent = 'Connexion annulée : ce poste garde son dashboard.'; return; }
+    gh = g;
     fh = null; fhOk = false;
     idb('readwrite', s => s.delete('fh')).catch(() => {});
     localStorage.setItem(GH_KEY, JSON.stringify(gh));
@@ -1088,10 +1130,11 @@ $('gConnect').onclick = async () => {
     if (has) await ghPull(true); else { await ghPush(); bgSync(); }
     syncUI();
   } catch (e) {
-    gh = prev; syncUI();
+    syncUI();
     $('sStatus').textContent = 'Connexion impossible : ' + (e.ghMsg || 'GitHub injoignable.');
-  }
+  } finally { b.disabled = false; }
 };
+$('gToken').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('gConnect').click(); } };
 function syncFail(e) {
   if (e && (e.name === 'NotAllowedError' || e.name === 'NotFoundError')) fhOk = false;
   syncErr = e && e.name === 'NotFoundError' ? 'fichier introuvable.' : 'dernière lecture/écriture en échec.';
@@ -1156,7 +1199,6 @@ $('bSync').onclick = async () => {
   syncUI(); sdlg.showModal();
 };
 $('sClose').onclick = () => sdlg.close();
-$('nSetup').onclick = () => $('bSync').click();
 $('nClose').onclick = () => { noteClosed = true; syncUI(); };   // masqué jusqu'au prochain chargement de la page
 $('sCreate').onclick = async () => {
   try { await linkFile(await showSaveFilePicker({ suggestedName: 'dashboard.json', types: FILE_TYPES }), false); }
