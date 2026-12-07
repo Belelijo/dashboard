@@ -103,6 +103,7 @@ body.hasbg{background-size:cover;background-position:center;background-attachmen
 #wMsg{margin:0;font-size:12px;color:#ef4444;min-height:1em}
 #bar.attn{opacity:1}
 #bar button.warn{background:#f59e0b;border-color:#f59e0b;color:#1f2430;font-weight:600}
+#bar button.ok{background:#bbf7d0;border-color:#86efac;color:#14532d}
 /* Bandeau « poste non configuré » */
 #sNote{position:fixed;right:14px;bottom:60px;z-index:100000;display:flex;gap:8px;align-items:center;
   width:max-content;max-width:calc(100vw - 28px);padding:8px 8px 8px 14px;border-radius:10px;background:#f59e0b;color:#1f2430;
@@ -978,6 +979,7 @@ function syncUI() {
   const b = $('bSync'), on = !!gh || !!fh, need = !gh && !!fh && !fhOk;
   b.textContent = need ? '⚠ Réactiver la synchro' : on ? (syncErr ? '⇄ Synchro ⚠' : '⇄ Synchro ✓') : '⚠ Configurer la synchro';
   b.classList.toggle('warn', need || !on);
+  b.classList.toggle('ok', on && !need && !syncErr);        // synchro active et sans erreur : fond vert clair
   $('bar').classList.toggle('attn', need || !on || !!syncErr);
   $('sNote').hidden = on || noteClosed;      // poste pas encore configuré : bandeau d'invitation
   $('sStatus').textContent =
